@@ -21,14 +21,26 @@ async function load(){
   const url = store.get('url'), key = store.get('key');
   if (!url || !key) { tab = 'settings'; render(); return; }
   const cached = store.get('data');
-  if (cached) { try { data = JSON.parse(cached); render(); } catch(e){} }
+  if (cached && !data) { try { data = JSON.parse(cached); render(); } catch(e){} }
+  window._loading = true; window._loadErr = null; render();
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
   try {
-    const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'read=1&r=' + encodeURIComponent(key), {cache:'no-store'});
-    const j = await r.json();
-    if (j.error) throw new Error(j.error === 'denied' ? 'The read key was not accepted.' : j.error);
-    if (!j.days || !j.days.length) throw new Error('No data yet. Run test_email.bat on the PC.');
-    data = j; store.set('data', JSON.stringify(j)); window._loadErr = null;
-  } catch(e) { window._loadErr = e.message || 'Could not reach your script.'; }
+    const r = await fetch(url + '?read=1&r=' + encodeURIComponent(key), {cache:'no-store', redirect:'follow', signal: ctl.signal});
+    const txt = await r.text();
+    let j;
+    try { j = JSON.parse(txt); }
+    catch (e) {
+      if (/denied/.test(txt)) throw new Error('Your script answered, but not with app data. Check the Apps Script was published as a New version after adding the read code.');
+      if (/accounts\.google|signin|ServiceLogin/i.test(txt)) throw new Error('Google asked for a sign-in. In Apps Script, the deployment must be "Who has access: Anyone".');
+      throw new Error('Unexpected reply (HTTP ' + r.status + '): ' + txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 120));
+    }
+    if (j.error) throw new Error(j.error === 'denied' ? 'The READ_KEY was not accepted. It must match the READ_KEY line in your Apps Script exactly.' : j.error);
+    if (!j.days || !j.days.length) throw new Error('Connected, but there is no data yet. Run test_email.bat on the PC.');
+    data = j; store.set('data', JSON.stringify(j)); if (tab === 'settings') tab = 'today';
+  } catch(e) {
+    window._loadErr = e.name === 'AbortError' ? 'No answer from your script after 30 seconds. Check the address ends in /exec.' : (e.message || 'Could not reach your script.');
+    if (/Failed to fetch|Load failed|NetworkError/i.test(window._loadErr)) window._loadErr = 'Could not reach your script (' + window._loadErr + '). Check the address, and that you are online.';
+  } finally { clearTimeout(timer); window._loading = false; }
   render();
 }
 
@@ -144,17 +156,23 @@ function trends(){
 }
 function settings(){
   const url = store.get('url') || '', has = !!store.get('key');
+  const du = store.get('draft_url') || url, dk = store.get('draft_key') || '';
   return `<h1>Settings</h1>
   <div class="card"><div class="lab">Connection</div>
-    <div class="sub">Your Apps Script web app address (ends in /exec). Leave off the ?k= part.</div>
-    <input id="u" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(url)}">
-    <div class="sub">Your READ_KEY${has ? ' (saved; type again to change)' : ''}</div>
-    <input id="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${has?'••••••••':'READ_KEY'}">
-    <button class="btn" onclick="save()">Save and load</button>
+    <div class="sub">Your Apps Script web app address (ends in /exec). Anything after it is removed for you.</div>
+    <div class="row"><input id="u" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(du)}" oninput="draft('u')"><button class="pbtn" onclick="pasteInto('u')">Paste</button></div>
+    <div class="sub">Your READ_KEY${has ? ' (saved; enter again only to change it)' : ''}</div>
+    <div class="row"><input id="k" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${has?'saved':'READ_KEY'}" value="${esc(dk)}" oninput="draft('k')"><button class="pbtn" onclick="pasteInto('k')">Paste</button></div>
+    <button class="btn" onclick="save()" ${window._loading?'disabled':''}>${window._loading?'Connecting…':'Save and load'}</button>
     ${window._loadErr ? `<div class="err">${esc(window._loadErr)}</div>` : ''}
-    <div class="note">Both stay on this phone only.</div></div>
+    <div class="note">What you type is kept even if you leave the app to copy something. Both stay on this phone only.</div></div>
   ${data ? `<div class="card"><div class="lab">Status</div>${fresh()}${data.stale ? `<div class="note">${esc(data.stale)}</div>` : ''}</div>` : ''}`;
 }
+window.draft = id => store.set(id === 'u' ? 'draft_url' : 'draft_key', $('#' + id).value);
+window.pasteInto = async id => {
+  try { const t = (await navigator.clipboard.readText()).trim(); $('#' + id).value = t; draft(id); }
+  catch (e) { $('#' + id).focus(); alert('Tap and hold in the box, then tap Paste.'); }
+};
 
 // ---------- shell ----------
 function render(){
@@ -169,8 +187,10 @@ window.step = n => { dayIdx += n; render(); };
 window.save = () => {
   let u = $('#u').value.trim(); const k = $('#k').value.trim();
   u = u.replace(/\?.*$/, '');
+  if (!u || (!k && !store.get('key'))) { window._loadErr = 'Fill in both boxes first.'; render(); return; }
   if (u) store.set('url', u); if (k) store.set('key', k);
-  tab = 'today'; load();
+  store.set('draft_url', ''); store.set('draft_key', '');
+  tab = 'settings'; load();
 };
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 let sx = null;
