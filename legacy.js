@@ -1,7 +1,7 @@
 // The v1 cards (Today, Days, Trends), kept so the app stays usable while the v2 screens are built.
 // recent.js shows dayView() and history.js shows trendsView(). Delete this file when both have their real screens.
-import {state, today, dayFor, fullDays, prevDay, nextDay, nowMinute, sleepSegs, freshness, hasHistory, avgDaily, monthCompare, weeks, siteColor, LEADS} from './data.js';
-import {dur, dayTitle, isWeekday, esc, change, LABEL} from './format.js';
+import {state, today, dayFor, fullDays, prevDay, nextDay, nowMinute, sleepSegs, sleepPending, SYNC_NOTE, freshness, hasHistory, avgDaily, monthCompare, weeks, siteColor, attemptStats, LEADS, TARGET} from './data.js';
+import {dur, hoursDec, dayTitle, isWeekday, esc, change, LABEL} from './format.js';
 import {hourChart, barList, weekChart} from './charts.js';
 import {href} from './router.js';
 
@@ -13,7 +13,7 @@ function headline(total, target, label){
     <div class="sub" style="margin-top:6px">${label} · target ${dur(target)}</div>`;
 }
 function attemptLine(atts){
-  const n = atts.length, stopped = atts.filter(a => a.outcome !== 'through').length;
+  const {n, stopped} = attemptStats(atts);
   return n ? `<span class="pill">${n} attempt${n > 1 ? 's' : ''}</span> <span class="pill ${stopped ? 'ok' : ''}">${stopped} stopped</span>` : '<span class="pill ok">No attempts</span>';
 }
 function siteBars(sites){
@@ -35,12 +35,13 @@ export function freshPill(){
 function hours(d){
   // Real sleep times when the data has them; until then, the old fixed 11pm-6am shading.
   const sleep = sleepSegs(d.date);
-  return hourChart({mins: d.hours, attempts: d.attempts, weekday: isWeekday(d.date), nowMin: nowMinute(d.date), sleep: sleep || [[0, 180], [1200, 1440]], marks: !!sleep});
+  return hourChart({mins: d.hours, attempts: d.attempts, weekday: isWeekday(d.date), nowMin: nowMinute(d.date), sleep: sleep || [[0, 180], [1200, 1440]], marks: !!sleep})
+    + (sleepPending(d.date) ? `<div class="note">${SYNC_NOTE}</div>` : '');
 }
 
 // One day: today so far, or any earlier day.
 export function dayView(date){
-  const data = state.data, isToday = date === today(), d = dayFor(date), prev = prevDay(date), next = nextDay(date);
+  const isToday = date === today(), d = dayFor(date), prev = prevDay(date), next = nextDay(date);
   const arrow = (to, ch, what) => to ? `<a href="${href('recent', to === today() ? null : to)}" aria-label="${what}">${ch}</a>` : `<span class="off" aria-hidden="true">${ch}</span>`;
   const head = `<h1>Recent</h1>
   <div class="dayhead">${arrow(prev, '‹', 'Previous day')}<div class="t">${dayTitle(date)}<div class="sub">${isToday ? 'Today so far' : '3am to 3am'}</div></div>${arrow(next, '›', 'Next day')}</div>
@@ -49,27 +50,26 @@ export function dayView(date){
   const y = fullDays()[0];
   const wk = fullDays().slice(0, 7).reverse(), mx = Math.max(300, ...wk.map(x => x.total));
   return head + `
-  <div class="card">${headline(d.total, data.target, isToday ? 'so far today' : 'distraction')}<div style="margin-top:10px">${attemptLine(d.attempts)}</div></div>
+  <div class="card">${headline(d.total, TARGET, isToday ? 'so far today' : 'distraction')}<div style="margin-top:10px">${attemptLine(d.attempts)}</div></div>
   <div class="card"><div class="lab">Hour by hour</div>${hours(d)}
     <div class="note"><span style="color:var(--red)">●</span> went through &nbsp; <span style="color:var(--green)">○</span> stopped</div></div>
   <div class="card"><div class="lab">By site</div>${siteBars(d.sites)}</div>
-  ${isToday ? (y ? `<a class="card row" href="${href('recent', y.date)}"><div><div class="lab" style="margin:0">Yesterday</div><b style="font-size:20px;color:${tone(y.total > data.target)}">${dur(y.total)}</b></div><div class="sp"></div><span class="sub">See full day ›</span></a>` : '') : `
+  ${isToday ? (y ? `<a class="card row" href="${href('recent', y.date)}"><div><div class="lab" style="margin:0">Yesterday</div><b style="font-size:20px;color:${tone(y.total > TARGET)}">${dur(y.total)}</b></div><div class="sp"></div><span class="sub">See full day ›</span></a>` : '') : `
   <div class="card"><div class="lab">Right before an attempt</div>${leadBars(d.attempts)}</div>
   <div class="card"><div class="lab">Last 7 days · tap a day</div>${barList(wk.map(x => ({label: dayTitle(x.date), value: dur(x.total), pct: x.total / mx * 100, color: 'var(--blue)',
-    track: x.total > data.target ? 'var(--redsoft)' : 'var(--greensoft)', valueColor: tone(x.total > data.target), href: href('recent', x.date), sel: x.date === date})), 'week')}</div>`}
+    track: x.total > TARGET ? 'var(--redsoft)' : 'var(--greensoft)', valueColor: tone(x.total > TARGET), href: href('recent', x.date), sel: x.date === date})), 'week')}</div>`}
   <div style="margin-top:14px;text-align:center">${freshPill()}</div>`;
 }
 
 // The long view: averages, last month against the one before, and 26 weeks.
 export function trendsView(){
   if (!hasHistory()) return '<h1>History</h1><div class="card note">No history yet.</div>';
-  const m = monthCompare(), target = state.data.target / 60;
-  const delta = (now, was, fmt) => { if (was == null) return ''; const c = change(now - was, false, fmt);
-    return `<div style="margin-top:6px;font-size:13px"><b style="color:${c.good == null ? 'var(--mut)' : tone(!c.good)}">${c.arrow} ${c.text}</b> <span class="sub">vs ${esc(m.prevName)}</span></div>`; };
-  const h1 = v => v.toFixed(1) + 'h';
+  const m = monthCompare();
+  const delta = (now, was, fmt) => { const c = was == null ? null : change(now - was, false, fmt); if (!c) return '';
+    return `<div style="margin-top:6px;font-size:13px"><b style="color:${tone(!c.good)}">${c.arrow} ${c.text}</b> <span class="sub">vs ${esc(m.prevName)}</span></div>`; };
   return `<h1>History</h1>
   <div class="card row"><div class="stat"><b>${dur(avgDaily(7))}</b><i>${LABEL.avg7}</i></div><div class="stat"><b>${dur(avgDaily(30))}</b><i>${LABEL.avg30}</i></div></div>
   ${m ? `<div class="card row"><div class="stat"><div class="lab" style="margin:0">${LABEL.avgDay}</div><b>${dur(m.avgDay)}</b><i>${esc(m.name)}</i>${delta(m.avgDay, m.prevAvgDay, dur)}</div>
-    <div class="stat"><div class="lab" style="margin:0">${LABEL.avgWeek}</div><b>${h1(m.avgWeekH)}</b><i>${esc(m.name)}</i>${delta(m.avgWeekH, m.prevAvgWeekH, h1)}</div></div>` : ''}
-  <div class="card"><div class="lab">Hours a day, week by week</div>${weekChart({weeks: weeks(26), target, targetLabel: dur(state.data.target) + ' target'})}</div>`;
+    <div class="stat"><div class="lab" style="margin:0">${LABEL.avgWeek}</div><b>${hoursDec(m.avgWeek)}</b><i>${esc(m.name)}</i>${delta(m.avgWeek, m.prevAvgWeek, hoursDec)}</div></div>` : ''}
+  <div class="card"><div class="lab">Hours a day, week by week</div>${weekChart({weeks: weeks(26), target: TARGET / 60})}</div>`;
 }

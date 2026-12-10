@@ -1,6 +1,6 @@
 // The charts, as plain functions: numbers and options in, a piece of HTML/SVG out. They know nothing about where the
-// numbers came from. Colours are CSS variables (see index.html), so light and dark mode follow on their own.
-import {HRS, hourLab, esc, dur} from './format.js';
+// numbers came from. Colours are CSS variables (see index.html), never written in here.
+import {HRS, hourLab, esc, dur, hoursTick} from './format.js';
 
 // Width available inside a card, for charts that draw their own text (so the text is not stretched).
 export const plotWidth = () => { const m = typeof document !== 'undefined' && document.querySelector('main'); return Math.max(240, Math.min((m ? m.clientWidth : 390) - 64, 496)); };
@@ -24,10 +24,11 @@ const sleptIn = (sleep, i) => (sleep || []).map(([a, b]) => [Math.max(a, i * 60)
 //   mins[24]    minutes in each hour (drawn up to 60)
 //   color       bar colour (red for Distraction, the category's bar colour otherwise)
 //   attempts    [{h: clock hour, outcome}]; dots inside the plot, stacked from the top, at most 4 an hour
+//               (red = went through; anything else is stopped)
 //   sleep       [[from, to]] minutes after 3am, shaded to the minute; null = unknown, nothing shaded
 //   marks       draw the sun / moon above the hour you woke / fell asleep
 //   weekday     tint 9am-6pm as work hours
-//   nowMin      minutes since 3am, today only: later hours are drawn as not yet happened
+//   nowMin      minutes since 3am at the last update, today only: later hours are drawn as not yet happened
 export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep = null, marks = true, weekday = false, nowMin = null, w = plotWidth()}){
   const mk = marks ? marksOf(sleep) : [], top = mk.length ? 16 : 4, ph = 80, slot = w / 24, bw = Math.max(slot - 3, 3);
   const nowCol = nowMin == null ? 24 : Math.floor(nowMin / 60);
@@ -86,22 +87,24 @@ export function barRow({label, sub = '', value = '', pct = 0, color = 'var(--mut
 // A stack of bar rows. cls adds a layout: 'week' (tappable days) or 'lead' (wide labels).
 export const barList = (rows, cls = '') => `<div class="bars${cls ? ' ' + cls : ''}">${rows.map(barRow).join('')}</div>`;
 
-// Hours a day, week by week (26 bars by default), with a dashed target line.
+// Hours a day, week by week (26 bars), scaled to the biggest week, with the hours written down the left side.
 //   weeks    [{v: hours a day or null for "no data yet", label: text under the bar or ''}], oldest first
-//   target   hours; null = no line.  targetLabel = text on the line
-//   max      top of the scale, in hours
+//   target   hours, drawn as a dashed line; null = no line
 //   color    one colour, or a function of v (default: red over target, green under)
-export function weekChart({weeks = [], target = 1, targetLabel = '', max = 4, color = null, w = plotWidth()}){
-  const ph = 90, top = 10, h = top + ph + 20, slot = w / (weeks.length || 1);
-  const col = typeof color === 'function' ? color : color ? () => color : v => v > target ? 'var(--red)' : 'var(--green)';
+export function weekChart({weeks = [], target = null, color = null, w = plotWidth()}){
+  const ph = 90, top = 10, h = top + ph + 20, gut = 24, slot = (w - gut) / (weeks.length || 1);
+  const col = typeof color === 'function' ? color : color ? () => color : v => target != null && v > target ? 'var(--red)' : 'var(--green)';
+  // Top of the scale: the biggest week (or the target, if higher) rounded up to a step that gives at most 4 lines.
+  const big = Math.max(target || 0, ...weeks.map(k => k.v || 0)), step = [.25, .5, 1, 2, 3, 4, 6, 8, 12, 24].find(x => big / x <= 4) || 24, max = Math.max(1, Math.ceil(big / step - 1e-9)) * step;
+  const y = v => f(top + ph - v / max * ph);
   let s = '';
+  for (let t = 0; t <= max + 1e-9; t += step) s += `<line x1="${gut}" x2="${f(w)}" y1="${y(t)}" y2="${y(t)}" style="stroke:var(--line)"/><text x="${gut - 5}" y="${f(+y(t) + 3)}" font-size="9" text-anchor="end" style="fill:var(--mut)">${hoursTick(t)}</text>`;
   weeks.forEach((k, i) => {
-    const x = i * slot;
+    const x = gut + i * slot;
     if (k.v == null) s += `<rect x="${f(x+1)}" y="${top}" width="${f(slot-2)}" height="${ph}" style="fill:var(--soft)"/>`;
-    else { const bh = Math.min(k.v, max) / max * ph; s += `<rect x="${f(x+1)}" y="${f(top+ph-bh)}" width="${f(slot-2)}" height="${f(bh)}" rx="1.5" style="fill:${col(k.v)}"/>`; }
+    else s += `<rect x="${f(x+1)}" y="${y(k.v)}" width="${f(slot-2)}" height="${f(k.v / max * ph)}" rx="1.5" style="fill:${col(k.v)}"/>`;
     if (k.label) s += `<text x="${f(x)}" y="${h-4}" font-size="10" style="fill:var(--mut)">${esc(k.label)}</text>`;
   });
-  if (target != null) { const ty = f(top + ph - Math.min(target, max) / max * ph);
-    s += `<line x1="0" x2="${f(w)}" y1="${ty}" y2="${ty}" stroke-dasharray="3 3" opacity=".5" style="stroke:var(--ink)"/>` + (targetLabel ? `<text x="2" y="${ty-3}" font-size="9" style="fill:var(--mut)">${esc(targetLabel)}</text>` : ''); }
+  if (target != null) s += `<line x1="${gut}" x2="${f(w)}" y1="${y(target)}" y2="${y(target)}" stroke-dasharray="3 3" opacity=".5" style="stroke:var(--ink)"/>`;
   return `<svg width="100%" viewBox="0 0 ${f(w)} ${h}">${s}</svg>`;
 }

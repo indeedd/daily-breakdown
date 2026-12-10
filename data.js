@@ -1,38 +1,40 @@
 // Everything about the data: where it is read from, the copy kept on this phone, what shape it has, and the small
 // sums every screen needs. Reads from your Google Apps Script (read address + READ_KEY saved on this phone only).
-import {D, iso, addDays, monthName, monthShort} from './format.js';
+import {D, iso, addDays, monthName, monthShort, isWeekday, dateRange} from './format.js';
 
-export const VER = 5;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
+export const VER = 6;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
 
 export const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 // ---------- the data contract ----------
-// What the PC script puts in app_data.json. Fields marked NEW come from SPEC-v2 section 5 and may be missing:
-// normalize() turns a missing or malformed one into null, and every screen must cope with null.
+// What the PC script puts in app_data.json. Every length of time is in minutes. Fields marked NEW come with v2 and
+// may be missing: normalize() turns a missing or malformed one into null, and every screen must cope with null.
 //
-//   updated   time the PC last built the file
-//   target    minutes of Distraction allowed a day
+//   updated   when the PC built the file, in the PC's own time. This is "now" for the app: today is the 3am-to-3am
+//             day it falls in, "by now" comparisons stop at it, and later hours are drawn as not yet happened.
 //   stale     optional note from the PC when its own sources are old
-//   days[]    newest first, about the last 10:  {date, partial, total, hours[24] (3am first), sites{name: min},
-//             attempts[{h, outcome: 'through' | other, lead}],  work_min NEW (9am-6pm minutes)}
-//   daily     {date: minutes} for the long history
-//   now       NEW {date, minute_of_day}   minute_of_day counts from 3am
-//   sleep     NEW [{start, end}]          local 'YYYY-MM-DDTHH:MM', last 10 nights
-//   week      NEW {start, end, total, prior_total, sites{}}
-//   month     NEW {name, avg_day, avg_week_h, prev_name, prev_avg_day, prev_avg_week_h}
-//   phone     NEW, phase 2  {X: {date: min}, TikTok: {date: min}}
-//   deep, wind  NEW, phase 2; null = the screen shows sample numbers or an empty state
+//   days[]    newest first, today (partial) plus up to 14 full days with hourly detail:
+//             {date, partial, total, hours[24] (3am first), sites{name: min}, attempts[{h, outcome, lead}], work_min NEW}
+//   daily     {date: minutes} for every finished day (the long history; weekly sums come from here)
+//   sleep     NEW [{start, end}]   local 'YYYY-MM-DDTHH:MM', last 10 nights, main sleep only (an entry with
+//             nap: true is ignored: naps get no shading and no sun / moon)
+//   sleep_last_night  NEW true | false   false = last night's sleep has not arrived from Garmin yet
+//   month     NEW {name, avg_day, avg_week, prev_name, prev_avg_day, prev_avg_week}
+//   phone     NEW {X: {date: min}, TikTok: {date: min}}   from the phone; shown on its own, never added to totals
+//   deep, wind  NEW, not built yet; null = the screen shows sample numbers or an empty state
+// Not used: target (fixed at TARGET below), now, week (the app works weeks out itself).
+export const TARGET = 60;   // minutes of Distraction a day
+
 const num = v => typeof v === 'number' && isFinite(v);
 const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : null;
 export function normalize(j){
-  const now = obj(j.now), week = obj(j.week), month = obj(j.month);
+  const month = obj(j.month);
   return {
     ...j,
     days: (j.days || []).map(d => ({...d, hours: d.hours || [], sites: d.sites || {}, attempts: d.attempts || [], work_min: num(d.work_min) ? d.work_min : null})),
     daily: obj(j.daily) || {},
-    now: now && typeof now.date === 'string' && num(now.minute_of_day) ? now : null,
-    sleep: Array.isArray(j.sleep) ? j.sleep.filter(s => s && s.start && s.end) : null,
-    week: week && num(week.total) ? week : null,
+    sleep: Array.isArray(j.sleep) ? j.sleep.filter(s => s && s.start && s.end && !s.nap) : null,
+    sleep_last_night: typeof j.sleep_last_night === 'boolean' ? j.sleep_last_night : null,
     month: month && month.name && num(month.avg_day) ? month : null,
     phone: obj(j.phone), deep: obj(j.deep), wind: obj(j.wind),
   };
@@ -44,6 +46,9 @@ export const WATCH = ['X', 'TikTok'];
 const SITE_VAR = {X: '--site-x', TikTok: '--site-tiktok', YouTube: '--site-youtube', 'HBO Max': '--site-hbo', Instagram: '--site-instagram', Games: '--site-games', Other: '--site-other'};
 export const siteColor = n => `var(${SITE_VAR[n] || SITE_VAR.Other})`;
 // What you were doing right before an attempt: [key in the data, plain description].
+// An attempt either went through or was stopped: anything that is not 'through' counts as stopped.
+export const isStopped = a => a.outcome !== 'through';
+export const attemptStats = atts => ({n: atts.length, stopped: atts.filter(isStopped).length});
 export const LEADS = [['Sat down','idle 30+ min, then straight to a site'],['Short break','idle 5–30 min first'],['Work task','in a work page or app'],
   ['Email/texts','in mail or messages'],['Search','a Google search'],['Other','other browsing']];
 
@@ -110,25 +115,99 @@ export async function load(){
 }
 
 // ---------- questions screens ask (all need state.data) ----------
-const dates = () => state.data.days.map(d => d.date).sort();
+const sum = a => a.reduce((x, y) => x + y, 0);
+const hasHours = d => d.hours.length === 24;
+const dates = () => state.data.days.filter(hasHours).map(d => d.date).sort();
 
-// The 3am-to-3am day we are in now.
-export const today = () => { const d = state.data; return d.now ? d.now.date : (d.days.find(x => x.partial) || d.days[0]).date; };
+// "Now" is when the PC built the file: the 3am-to-3am day it falls in, and minutes since 3am that day.
+// Read from the text of `updated`, so it is the PC's clock even if the phone is in another time zone.
+function stamp(){
+  const u = String(state.data.updated || ''), m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(u);
+  let date, min;
+  if (m && !/Z$/i.test(u)) { date = m[1]; min = +m[2] * 60 + +m[3]; }
+  else { const t = new Date(u); if (isNaN(t)) return null; date = iso(t); min = t.getHours() * 60 + t.getMinutes(); }
+  return min >= 180 ? {date, minute: min - 180} : {date: addDays(date, -1), minute: min + 1260};
+}
+export const today = () => { const s = stamp(), d = state.data.days; return s ? s.date : (d.find(x => x.partial) || d[0]).date; };
 export const dayFor = date => state.data.days.find(d => d.date === date) || null;
+// A day has detail when its 24 hourly numbers are there. Only those days can be opened on Recent.
+export const hasDetail = date => { const d = dayFor(date); return !!d && hasHours(d); };
 export const fullDays = () => state.data.days.filter(d => !d.partial && d.date !== today());   // newest first
-// The nearest day with detail before / after this one. null when there is none (and nothing comes after today).
+// The nearest day with detail before / after this one. null when there is none: back stops at the oldest day
+// with hourly detail, forward stops at today.
 export const prevDay = date => dates().filter(x => x < date).pop() || null;
 export const nextDay = date => date >= today() ? null : (dates().find(x => x > date) || today());
-// Minutes since 3am right now, but only when asked about today (null for finished days and for old data files).
-export const nowMinute = date => { const n = state.data.now; return n && n.date === date ? n.minute_of_day : null; };
+// Minutes since 3am at the last update, but only when asked about today (null for finished days).
+export const nowMinute = date => { const s = stamp(); return s && s.date === date ? s.minute : null; };
+// A day's total: from the long history (every finished day is there), else from its detail (today). null = not known.
+export const totalFor = date => { const v = state.data.daily[date], d = dayFor(date); return num(v) ? v : d && num(d.total) ? d.total : null; };
 
-// Sleep inside one 3am-to-3am day, as [from, to] minutes after 3am. null = the data has no sleep at all.
+// Minutes up to a moment in the day, from 24 hourly numbers. The hour in progress counts in proportion:
+// 20 minutes into an hour that held 30 minutes counts 10. from/to limit it to some columns (to is not included).
+export function upTo(hours, minute, from = 0, to = 24){
+  const full = Math.floor(minute / 60), frac = (minute - full * 60) / 60;
+  let s = 0; for (let i = from; i < to; i++) s += i < full ? hours[i] || 0 : i === full ? (hours[i] || 0) * frac : 0;
+  return s;
+}
+// This day against the day before, for the change line: {now, then, vs (the other day's date), byNow}.
+// Today is compared with yesterday up to the same time of day (byNow true); a finished day with the whole day before.
+// null when the other day's numbers are missing.
+export function dayChange(date){
+  const d = dayFor(date), vs = addDays(date, -1), y = dayFor(vs), min = nowMinute(date);
+  if (!d) return null;
+  if (min != null) return y && hasHours(y) ? {now: d.total, then: upTo(y.hours, min), vs, byNow: true} : null;
+  const then = totalFor(vs);
+  return then == null ? null : {now: totalFor(date), then, vs, byNow: false};
+}
+// Work hours, 9am-6pm (columns 6 to 14), weekdays only. null on a Saturday or Sunday (the card shows "—") and
+// when the day has no detail. minute = count only up to that moment (for "by now").
+export function workMin(date, minute = null){
+  const d = dayFor(date); if (!d || !isWeekday(date)) return null;
+  if (minute != null) return hasHours(d) ? upTo(d.hours, minute, 6, 15) : null;
+  return d.work_min != null ? d.work_min : hasHours(d) ? sum(d.hours.slice(6, 15)) : null;
+}
+// Work hours this day against the weekday-or-not day before, same rules as dayChange.
+export function workChange(date){
+  const vs = addDays(date, -1), min = nowMinute(date), now = min != null ? workMin(date, min) : workMin(date), then = min != null ? workMin(vs, min) : workMin(vs);
+  return now == null || then == null ? null : {now, then, vs, byNow: min != null};
+}
+
+// "Week" always means the last 7 full days: ending on the day being viewed, or on yesterday when viewing today.
+export function weekOf(date){
+  const end = date >= today() ? addDays(today(), -1) : date, start = addDays(end, -6);
+  return {start, end, label: dateRange(start, end), dates: Array.from({length: 7}, (_, i) => addDays(start, i))};
+}
+// That week's totals, from the long history: each day (total null = not known, on = within target), how many
+// days were on target, the 7-day total, and the total of the 7 days before it (null when none of those are known).
+export function weekTotals(date){
+  const w = weekOf(date), days = w.dates.map(d => { const total = totalFor(d); return {date: d, total, on: total == null ? null : total <= TARGET}; });
+  const before = Array.from({length: 7}, (_, i) => totalFor(addDays(w.start, -7 + i)));
+  return {...w, days, onTarget: days.filter(d => d.on).length, total: sum(days.map(d => d.total || 0)), prior: before.some(v => v != null) ? sum(before.map(v => v || 0)) : null};
+}
+// That week's minutes by site, added up from the days that have detail (found = how many of the 7 did).
+export function weekSites(date){
+  const w = weekOf(date), sites = {}; let found = 0;
+  w.dates.forEach(d => { const x = dayFor(d); if (!x) return; found++; Object.entries(x.sites).forEach(([n, v]) => { sites[n] = (sites[n] || 0) + v; }); });
+  return {...w, sites, found};
+}
+// Phone minutes for a day, kept apart from everything else: {X, TikTok}, each null when not known. null = no phone data.
+export function phoneMin(date){
+  const p = state.data.phone; if (!p) return null;
+  const get = n => { const v = obj(p[n]) ? p[n][date] : null; return num(v) ? v : null; };
+  return {X: get('X'), TikTok: get('TikTok')};
+}
+
+// Main sleep inside one 3am-to-3am day, as [from, to] minutes after 3am. null = the data has no sleep at all.
 export function sleepSegs(date){
   const sl = state.data.sleep; if (!sl) return null;
   const t0 = D(date); t0.setHours(3);
   const at = s => { const [d, t] = s.split('T'), [h, m] = (t || '0:0').split(':').map(Number); const x = D(d); x.setHours(h, m); return (x - t0) / 60000; };
   return sl.map(s => [Math.max(at(s.start), 0), Math.min(at(s.end), 1440)]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
 }
+// True when the hour chart for this day should carry the SYNC_NOTE: last night's sleep has not arrived, and
+// last night touches this day (you fell asleep in yesterday's day and woke in today's).
+export const SYNC_NOTE = 'Garmin needs sync';
+export const sleepPending = date => state.data.sleep_last_night === false && date >= addDays(today(), -1);
 
 // How old the data is. Old (red) after 3 hours.
 export function freshness(){
@@ -145,20 +224,20 @@ export function avgDaily(n){
   let s = 0; for (let i = 0; i < n; i++) s += daily[addDays(last, -i)] || 0;
   return s / n;
 }
-// Last full month against the month before. Uses data.month when the PC sends it; otherwise works it out from
-// the history (a month needs 20+ days of data to count). null when there is not enough to say.
+// Last full month against the month before, in minutes: a day's average and a week's. Uses data.month when the
+// PC sends it; otherwise works it out from the history (a month needs 20+ days of data to count). null = cannot say.
 export function monthCompare(){
   const m = state.data.month;
-  if (m) return {name: m.name, avgDay: m.avg_day, avgWeekH: num(m.avg_week_h) ? m.avg_week_h : m.avg_day * 7 / 60,
-    prevName: m.prev_name || null, prevAvgDay: num(m.prev_avg_day) ? m.prev_avg_day : null,
-    prevAvgWeekH: num(m.prev_avg_week_h) ? m.prev_avg_week_h : num(m.prev_avg_day) ? m.prev_avg_day * 7 / 60 : null};
+  if (m) { const pd = num(m.prev_avg_day) ? m.prev_avg_day : null;
+    return {name: m.name, avgDay: m.avg_day, avgWeek: num(m.avg_week) ? m.avg_week : m.avg_day * 7,
+      prevName: m.prev_name || null, prevAvgDay: pd, prevAvgWeek: num(m.prev_avg_week) ? m.prev_avg_week : pd == null ? null : pd * 7}; }
   const daily = state.data.daily, last = lastDaily(); if (!last) return null;
   const mean = d => { const n = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); let s = 0, have = 0;
     for (let i = 1; i <= n; i++) { const k = iso(new Date(d.getFullYear(), d.getMonth(), i)); if (k in daily) { s += daily[k]; have++; } }
     return have >= 20 ? s / n : null; };
   const ld = D(last), lm = new Date(ld.getFullYear(), ld.getMonth() - 1, 1), pm = new Date(ld.getFullYear(), ld.getMonth() - 2, 1);
   const a = mean(lm), b = mean(pm);
-  return a == null ? null : {name: monthName(lm), avgDay: a, avgWeekH: a * 7 / 60, prevName: b == null ? null : monthName(pm), prevAvgDay: b, prevAvgWeekH: b == null ? null : b * 7 / 60};
+  return a == null ? null : {name: monthName(lm), avgDay: a, avgWeek: a * 7, prevName: b == null ? null : monthName(pm), prevAvgDay: b, prevAvgWeek: b == null ? null : b * 7};
 }
 // The last n weeks, oldest first, each 7 days ending on the same weekday as the last day in the history.
 // v = hours a day that week (null before the history starts); label = month name on the first week of a month.

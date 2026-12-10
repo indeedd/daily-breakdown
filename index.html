@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Daily Breakdown</title>
-<meta name="theme-color" content="#14161a">
+<meta name="theme-color" content="#f4f5f7">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Breakdown">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
-/* ---- Colour tokens (SPEC-v2). Light first, dark below. Use these names; never write a colour into a screen. ---- */
+/* ---- Colour tokens (SPEC-v2). Light only: there is no dark mode. Use these names; never write a colour into a screen. ---- */
 :root{
+  color-scheme:light;
   /* page */
   --bg:#f4f5f7;--card:#ffffff;--ink:#14161a;--mut:#5b6068;--faint:#8a8f98;--line:#e3e5e8;--soft:#eef0f2;--btn:#e6e8eb;
   /* good / bad / neutral fill */
@@ -22,34 +23,22 @@
   --rail:#e3e5e8;--rail-ink:#3d4148;
   /* chart column backgrounds: asleep, weekday 9am-6pm, hours not yet happened (plain hours use --soft) */
   --sleep:#c9cfdb;--work:#fbe6e4;--future:#f8f9fa;
-  /* woke (sun) and fell asleep (moon); the -ink ones are for small text */
-  --wake:#c77c00;--wake-ink:#8a5a00;--asleep:#33415f;--asleep-ink:#33415f;
-  /* categories: thumb (white text on it) / -ink (headings on the tint) / -tint (panel) / -bar (chart bars) */
-  --deep:#1d3f72;--deep-ink:#1d3f72;--deep-tint:#e3eaf4;--deep-bar:#2c5aa0;
-  --wind:#6b4a2e;--wind-ink:#6b4a2e;--wind-tint:#efe7dc;--wind-bar:#8a6440;--wind-mute:#a89a8a;
-  --over:#8e1c1c;--over-ink:#8e1c1c;--over-tint:#f5e1df;
-  --under:#17603a;--under-ink:#17603a;--under-tint:#e0efe4;
+  /* woke (sun) and fell asleep (moon); --wake-ink is for small text */
+  --wake:#c77c00;--wake-ink:#8a5a00;--asleep:#33415f;
+  /* categories: thumb (white text on it; also the panel heading colour) / -tint (panel) / -bar (chart bars) */
+  --deep:#1d3f72;--deep-tint:#e3eaf4;--deep-bar:#2c5aa0;
+  --wind:#6b4a2e;--wind-tint:#efe7dc;--wind-bar:#8a6440;--wind-mute:#a89a8a;
+  --over:#8e1c1c;--over-tint:#f5e1df;
+  --under:#17603a;--under-tint:#e0efe4;
   /* sites */
   --site-x:#14161a;--site-tiktok:#fe2c55;--site-youtube:#e0201b;--site-hbo:#6b3fa0;--site-instagram:#d81e5b;--site-games:#1f8a4c;--site-other:#8a8f98;
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0e0f11;--card:#191b1f;--ink:#f1f2f4;--mut:#9aa0a8;--faint:#7d838c;--line:#2a2d33;--soft:#23262b;--btn:#2a2d33;
-  --red:#ef5a50;--redsoft:#4a2421;--green:#3fbf74;--greensoft:#1f3a2a;--blue:#5aa0f0;--watch:#ff7a70;
-  --rail:#2a2d33;--rail-ink:#c3c7cd;
-  --sleep:#3a425a;--work:#3a2624;--future:#141619;
-  --wake:#f0a63a;--wake-ink:#f0b860;--asleep:#9db0dc;--asleep-ink:#b4c3e6;
-  --deep:#2f5ea6;--deep-ink:#a4c0f0;--deep-tint:#16202f;--deep-bar:#5b8fd8;
-  --wind:#85603c;--wind-ink:#dcc0a0;--wind-tint:#261e16;--wind-bar:#b98a5c;--wind-mute:#6e6257;
-  --over:#a32a26;--over-ink:#ff9d94;--over-tint:#2e1614;
-  --under:#1f7a4a;--under-ink:#7fd8a4;--under-tint:#13261b;
-  --site-x:#f1f2f4;--site-tiktok:#fe2c55;--site-youtube:#ff4a44;--site-hbo:#9a70d6;--site-instagram:#f0508a;--site-games:#3fbf74;--site-other:#8a8f98;
-}}
-/* Put data-cat on a panel and everything inside can use --theme / --theme-ink / --tint / --bar without knowing the category.
+/* Put data-cat on a panel and everything inside can use --theme / --tint / --bar without knowing the category.
    Distraction is "over" or "under" depending on the 1h target. */
-[data-cat="deep"]{--theme:var(--deep);--theme-ink:var(--deep-ink);--tint:var(--deep-tint);--bar:var(--deep-bar)}
-[data-cat="wind"]{--theme:var(--wind);--theme-ink:var(--wind-ink);--tint:var(--wind-tint);--bar:var(--wind-bar)}
-[data-cat="over"]{--theme:var(--over);--theme-ink:var(--over-ink);--tint:var(--over-tint);--bar:var(--red)}
-[data-cat="under"]{--theme:var(--under);--theme-ink:var(--under-ink);--tint:var(--under-tint);--bar:var(--red)}
+[data-cat="deep"]{--theme:var(--deep);--tint:var(--deep-tint);--bar:var(--deep-bar)}
+[data-cat="wind"]{--theme:var(--wind);--tint:var(--wind-tint);--bar:var(--wind-bar)}
+[data-cat="over"]{--theme:var(--over);--tint:var(--over-tint);--bar:var(--red)}
+[data-cat="under"]{--theme:var(--under);--tint:var(--under-tint);--bar:var(--red)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Arial,sans-serif}
 body{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}

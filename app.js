@@ -12,6 +12,7 @@ const screens = {recent, history, settings};
 const $ = s => document.querySelector(s);
 
 // The screen the address asks for, made safe: no data yet means Settings, and Recent never runs past today.
+// On Recent, r.cat is the chosen category (it sticks across days, tabs and restarts; see router.js).
 function route(){
   const r = parse(location.hash);
   if (!state.data) return {name: 'settings'};
@@ -37,7 +38,7 @@ document.addEventListener('touchend', e => {
   const r = route(); if (r.name !== 'recent' || sx == null) return;
   const dx = e.changedTouches[0].clientX - sx; sx = null;
   const to = Math.abs(dx) > 70 ? (dx > 0 ? prevDay(r.date) : nextDay(r.date)) : null;
-  if (to) go(href('recent', to === today() ? null : to, r.cat));
+  if (to) go(href('recent', to === today() ? null : to));   // the category is remembered, so it need not be in the address
 }, {passive: true});
 
 // Coming back to the app refreshes the data, but not while you are in Settings: that would start an attempt with the

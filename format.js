@@ -30,7 +30,7 @@ export const dateRange = (a, b) => {
 // ---------- lengths of time (always minutes in, text out) ----------
 // Under an hour: 48m. An hour or more: 2h 05m. Never 0.8h.
 export const dur = v => { v = Math.round(v || 0); return v >= 60 ? Math.floor(v / 60) + 'h ' + String(v % 60).padStart(2, '0') + 'm' : v + 'm'; };
-// Weekly totals only: 15.2h.
+// Weekly totals only (minutes in, like everything else): 15.2h.
 export const hoursDec = v => ((v || 0) / 60).toFixed(1) + 'h';
 
 // ---------- clock times ----------
@@ -44,8 +44,11 @@ export const clockLong = t => new Date(t).toLocaleTimeString('en-US', {hour: 'nu
 
 // ---------- changes ----------
 // diff = this minus that. moreIsBetter is true for Deep work and Wind down, false for Distraction.
-// Gives the arrow, the amount as text and whether it counts as good (null when nothing changed).
+// Gives the arrow, the amount as text and whether it counts as good.
+// Gives null when there is nothing to show: no change (as written, so 0.4m is no change), or nothing to compare with.
 export const change = (diff, moreIsBetter, fmt = dur) => {
-  const zero = fmt(Math.abs(diff)) === fmt(0);
-  return {arrow: zero ? '' : diff > 0 ? '▲' : '▼', text: fmt(Math.abs(diff)), good: zero ? null : (diff > 0) === !!moreIsBetter};
+  if (diff == null || isNaN(diff) || fmt(Math.abs(diff)) === fmt(0)) return null;
+  return {arrow: diff > 0 ? '▲' : '▼', text: fmt(Math.abs(diff)), good: (diff > 0) === !!moreIsBetter};
 };
+// Tick labels for a chart's hours axis: 0, 2h, 4h; 30m when a tick falls between hours.
+export const hoursTick = h => h === 0 ? '0' : Number.isInteger(h) ? h + 'h' : dur(h * 60);
