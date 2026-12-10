@@ -12,8 +12,44 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
-:root{--bg:#f4f5f7;--card:#ffffff;--ink:#14161a;--mut:#5b6068;--line:#e3e5e8;--soft:#eef0f2;--red:#c8322b;--redsoft:#f6dcda;--green:#0a7a3c;--greensoft:#d7ecdd;--blue:#2a78d6;--sleep:#d6dae4;--work:#fbe6e4}
-@media (prefers-color-scheme:dark){:root{--bg:#0e0f11;--card:#191b1f;--ink:#f1f2f4;--mut:#9aa0a8;--line:#2a2d33;--soft:#23262b;--red:#ef5a50;--redsoft:#4a2421;--green:#3fbf74;--greensoft:#1f3a2a;--blue:#5aa0f0;--sleep:#262a35;--work:#3a2624}}
+/* ---- Colour tokens (SPEC-v2). Light first, dark below. Use these names; never write a colour into a screen. ---- */
+:root{
+  /* page */
+  --bg:#f4f5f7;--card:#ffffff;--ink:#14161a;--mut:#5b6068;--faint:#8a8f98;--line:#e3e5e8;--soft:#eef0f2;--btn:#e6e8eb;
+  /* good / bad / neutral fill */
+  --red:#c8322b;--redsoft:#f6dcda;--green:#0a7a3c;--greensoft:#d7ecdd;--blue:#2a78d6;--watch:#b3261e;
+  /* category toggle: the grey rail and the words not chosen */
+  --rail:#e3e5e8;--rail-ink:#3d4148;
+  /* chart column backgrounds: asleep, weekday 9am-6pm, hours not yet happened (plain hours use --soft) */
+  --sleep:#c9cfdb;--work:#fbe6e4;--future:#f8f9fa;
+  /* woke (sun) and fell asleep (moon); the -ink ones are for small text */
+  --wake:#c77c00;--wake-ink:#8a5a00;--asleep:#33415f;--asleep-ink:#33415f;
+  /* categories: thumb (white text on it) / -ink (headings on the tint) / -tint (panel) / -bar (chart bars) */
+  --deep:#1d3f72;--deep-ink:#1d3f72;--deep-tint:#e3eaf4;--deep-bar:#2c5aa0;
+  --wind:#6b4a2e;--wind-ink:#6b4a2e;--wind-tint:#efe7dc;--wind-bar:#8a6440;--wind-mute:#a89a8a;
+  --over:#8e1c1c;--over-ink:#8e1c1c;--over-tint:#f5e1df;
+  --under:#17603a;--under-ink:#17603a;--under-tint:#e0efe4;
+  /* sites */
+  --site-x:#14161a;--site-tiktok:#fe2c55;--site-youtube:#e0201b;--site-hbo:#6b3fa0;--site-instagram:#d81e5b;--site-games:#1f8a4c;--site-other:#8a8f98;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e0f11;--card:#191b1f;--ink:#f1f2f4;--mut:#9aa0a8;--faint:#7d838c;--line:#2a2d33;--soft:#23262b;--btn:#2a2d33;
+  --red:#ef5a50;--redsoft:#4a2421;--green:#3fbf74;--greensoft:#1f3a2a;--blue:#5aa0f0;--watch:#ff7a70;
+  --rail:#2a2d33;--rail-ink:#c3c7cd;
+  --sleep:#3a425a;--work:#3a2624;--future:#141619;
+  --wake:#f0a63a;--wake-ink:#f0b860;--asleep:#9db0dc;--asleep-ink:#b4c3e6;
+  --deep:#2f5ea6;--deep-ink:#a4c0f0;--deep-tint:#16202f;--deep-bar:#5b8fd8;
+  --wind:#85603c;--wind-ink:#dcc0a0;--wind-tint:#261e16;--wind-bar:#b98a5c;--wind-mute:#6e6257;
+  --over:#a32a26;--over-ink:#ff9d94;--over-tint:#2e1614;
+  --under:#1f7a4a;--under-ink:#7fd8a4;--under-tint:#13261b;
+  --site-x:#f1f2f4;--site-tiktok:#fe2c55;--site-youtube:#ff4a44;--site-hbo:#9a70d6;--site-instagram:#f0508a;--site-games:#3fbf74;--site-other:#8a8f98;
+}}
+/* Put data-cat on a panel and everything inside can use --theme / --theme-ink / --tint / --bar without knowing the category.
+   Distraction is "over" or "under" depending on the 1h target. */
+[data-cat="deep"]{--theme:var(--deep);--theme-ink:var(--deep-ink);--tint:var(--deep-tint);--bar:var(--deep-bar)}
+[data-cat="wind"]{--theme:var(--wind);--theme-ink:var(--wind-ink);--tint:var(--wind-tint);--bar:var(--wind-bar)}
+[data-cat="over"]{--theme:var(--over);--theme-ink:var(--over-ink);--tint:var(--over-tint);--bar:var(--red)}
+[data-cat="under"]{--theme:var(--under);--theme-ink:var(--under-ink);--tint:var(--under-tint);--bar:var(--red)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Arial,sans-serif}
 body{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
@@ -21,6 +57,7 @@ main{max-width:560px;margin:0 auto;padding:14px 16px}
 h1{font-size:28px;margin:6px 0 2px;letter-spacing:-.02em}
 .sub{color:var(--mut);font-size:13px}
 .card{background:var(--card);border-radius:14px;padding:16px;margin-top:12px}
+a.card{display:block;color:inherit;text-decoration:none}a.card.row{display:flex}
 .lab{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
 .big{font-size:46px;font-weight:700;letter-spacing:-.03em;line-height:1}
 .row{display:flex;align-items:center;gap:10px}
@@ -33,38 +70,41 @@ h1{font-size:28px;margin:6px 0 2px;letter-spacing:-.02em}
 .pill.bad{background:var(--redsoft);color:var(--red)}
 .pill.ok{background:var(--greensoft);color:var(--green)}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
-nav button{flex:1;background:none;border:0;color:var(--mut);font:600 11px -apple-system,Arial;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:3px}
-nav button.on{color:var(--ink)}
+nav a{flex:1;color:var(--mut);text-decoration:none;font:600 11px -apple-system,Arial;padding:6px 0;min-height:44px;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav a.on{color:var(--ink)}
 nav svg{width:22px;height:22px}
 .dayhead{display:flex;align-items:center;gap:8px}
-.dayhead button{background:var(--soft);border:0;color:var(--ink);width:36px;height:36px;border-radius:10px;font-size:18px}
-.dayhead button:disabled{opacity:.3}
+.dayhead{margin-top:10px}
+.dayhead a,.dayhead .off{background:var(--btn);color:var(--ink);text-decoration:none;width:44px;height:44px;border-radius:10px;font-size:18px;display:flex;align-items:center;justify-content:center}
+.dayhead .off{opacity:.3}
 .dayhead .t{flex:1;text-align:center;font-weight:600}
+.dayhead .t .sub{font-weight:400;font-size:12px}
 .bars .r{display:flex;align-items:center;gap:10px;padding:5px 0}
 .bars .n{width:92px;font-size:13px}
 .bars .b{flex:1;height:12px;background:var(--soft);border-radius:3px;overflow:hidden}
 .bars .b span{display:block;height:100%;border-radius:3px}
 .bars .v{width:58px;text-align:right;font-size:13px;font-weight:600}
-.week .r{cursor:pointer}
+.bars a.r{color:inherit;text-decoration:none}
+.bars .r.watch .n{font-weight:700;color:var(--watch)}
 .week .r.sel .n{font-weight:700}
 .lead .n{width:132px}.lead .d{font-size:11px;color:var(--mut)}
 .note{font-size:12px;color:var(--mut);margin-top:8px}
-input{width:100%;font:15px -apple-system,Arial;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin:6px 0 12px}
+input{width:100%;font:16px -apple-system,Arial;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin:6px 0 12px}
 .btn{width:100%;font:600 16px -apple-system,Arial;padding:13px;border:0;border-radius:12px;background:var(--ink);color:var(--bg)}
 .row input{flex:1;margin:6px 0 12px}.pbtn{font:600 14px -apple-system,Arial;padding:12px 14px;border:0;border-radius:10px;background:var(--soft);color:var(--ink);margin:6px 0 12px}
 .err{color:var(--red);font-size:13px;margin-top:8px}
+.note a{color:var(--blue)}
 svg text{font-family:-apple-system,Arial,sans-serif}
 .hide{display:none}
 </style>
 </head>
 <body>
 <main id="view"></main>
-<nav id="nav" class="hide">
-  <button data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Today</button>
-  <button data-tab="days"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Days</button>
-  <button data-tab="trends"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Trends</button>
-  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+<nav id="nav" class="hide" aria-label="Screens">
+  <a href="#/recent" data-tab="recent"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Recent</a>
+  <a href="#/history" data-tab="history"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>History</a>
+  <a href="#/settings" data-tab="settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
 </nav>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
