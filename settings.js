@@ -1,4 +1,4 @@
-// Settings: the connection to your Apps Script, and how fresh the data is. Unchanged from v1 (SPEC-v2 section 4).
+// Settings: the connection to your Apps Script, and how fresh the data is. Behaves as in v1 (SPEC-v2 section 4).
 import {state, store, load, cleanUrl, cleanKey, readUrl, freshness, VER} from './data.js';
 import {esc} from './format.js';
 import {href, go} from './router.js';
@@ -9,15 +9,16 @@ export function render(){
   const fr = state.data ? freshness() : null;
   return `<h1>Settings</h1>
   <div class="card"><div class="lab">Connection</div>
-    <div class="sub">Your Apps Script web app address (ends in /exec). Anything after it is removed for you.</div>
+    <label class="sub" for="u">Your Apps Script web app address (ends in /exec). Anything after it is removed for you.</label>
     <div class="row"><input id="u" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(du)}"><button class="pbtn" data-paste="u">Paste</button></div>
-    <div class="sub">Your READ_KEY${has ? ' (saved; enter again only to change it)' : ''}</div>
+    <label class="sub" for="k">Your READ_KEY${has ? ' (saved; enter again only to change it)' : ''}</label>
     <div class="row"><input id="k" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" placeholder="${has ? 'saved' : 'READ_KEY'}" value="${esc(dk)}"><button class="pbtn" data-paste="k">Paste</button></div>
     <button class="btn" id="save" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Connecting…' : 'Save and load'}</button>
     ${state.error ? `<div class="err">${esc(state.error)}</div>` : ''}
     ${state.error && url && has ? `<div class="note"><a href="${esc(readUrl())}" target="_blank" rel="noopener">Open the address in the browser</a>. You should see a page of text starting with {. A Google sign-in or error page means the fix is in the Apps Script deployment, not on this phone.</div>` : ''}
-    <div class="note">What you type is kept even if you leave the app to copy something. Both stay on this phone only. App version ${VER}.</div></div>
-  ${fr ? `<div class="card"><div class="lab">Status</div><span class="pill ${fr.old ? 'bad' : ''}">${fr.old ? 'PC data is old: ' : 'Updated '}${fr.when}</span>${state.data.stale ? `<div class="note">${esc(state.data.stale)}</div>` : ''}</div>` : ''}`;
+    <div class="note">What you type is kept even if you leave the app to copy something. Both stay on this phone only.</div></div>
+  ${fr ? `<div class="card"><div class="lab">Status</div><span class="pill ${fr.old ? 'bad' : ''}">${fr.old ? 'PC data is old: ' : 'Updated '}${fr.when}</span>${state.data.stale ? `<div class="note">${esc(state.data.stale)}</div>` : ''}</div>` : ''}
+  <div class="ver">App version ${VER}</div>`;
 }
 
 // Called after render() has been put on the page. rerender redraws this screen (to show a message).
