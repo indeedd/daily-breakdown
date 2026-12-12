@@ -1,7 +1,7 @@
 // Daily Breakdown, v2 shell: reads the address, picks the screen, draws it, keeps the tab bar in step.
 //   data.js     fetch, the copy saved on the phone, the data contract        format.js   how times and dates are written
 //   charts.js   hour chart, heat grid, bar rows, 26-week chart               router.js   the #/screen/date address
-//   recent.js, history.js, settings.js   one per tab                         legacy.js   the v1 cards, until v2 replaces them
+//   recent.js, history.js, settings.js   one per tab
 import {state, load, onChange, today, prevDay, nextDay} from './data.js';
 import {parse, href, go} from './router.js';
 import * as recent from './recent.js';
