@@ -28,14 +28,15 @@ const sleptIn = (sleep, i) => (sleep || []).map(([a, b]) => [Math.max(a, i * 60)
 //   sleep       [[from, to]] minutes after 3am, shaded to the minute; null = unknown, nothing shaded
 //   marks       draw the sun / moon above the hour you woke / fell asleep
 //   weekday     tint 9am-6pm as work hours
+//   band        tint other hours instead: {from, to (clock hours, to not included), color}. Overrides weekday.
 //   nowMin      minutes since 3am at the last update, today only: later hours are drawn as not yet happened
-export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep = null, marks = true, weekday = false, nowMin = null, w = plotWidth()}){
+export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep = null, marks = true, weekday = false, band = weekday ? {from: 9, to: 18, color: 'var(--work)'} : null, nowMin = null, w = plotWidth()}){
   const mk = marks ? marksOf(sleep) : [], top = mk.length ? 16 : 4, ph = 80, slot = w / 24, bw = Math.max(slot - 3, 3);
   const nowCol = nowMin == null ? 24 : Math.floor(nowMin / 60);
   let s = '';
   HRS.forEach((hr, i) => {
-    const x = i * slot, bg = i > nowCol ? '--future' : weekday && hr >= 9 && hr < 18 ? '--work' : '--soft';
-    s += `<rect x="${f(x+.5)}" y="${top}" width="${f(slot-1)}" height="${ph}" style="fill:var(${bg})"/>`;
+    const x = i * slot, bg = i > nowCol ? 'var(--future)' : band && hr >= band.from && hr < band.to ? band.color : 'var(--soft)';
+    s += `<rect x="${f(x+.5)}" y="${top}" width="${f(slot-1)}" height="${ph}" style="fill:${bg}"/>`;
     sleptIn(sleep, i).forEach(([a, b]) => { s += `<rect x="${f(x + .5 + a*(slot-1))}" y="${top}" width="${f((b-a)*(slot-1))}" height="${ph}" style="fill:var(--sleep)"/>`; });
     const v = Math.min(mins[i] || 0, 60), bh = v / 60 * ph;
     if (v >= .5) s += `<rect x="${f(x + (slot-bw)/2)}" y="${f(top+ph-bh)}" width="${f(bw)}" height="${f(bh)}" rx="2" style="fill:${color}"/>`;
@@ -53,8 +54,10 @@ export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep
 //   rows   [{label, mins[24], sleep}]  (sleep as in hourChart; empty cells are shaded for it, with the sun / moon
 //          in the cell you woke / fell asleep in)
 //   color  cell colour
+//   axis   false = leave out the hour labels underneath (for a card that draws more rows below, in the same columns:
+//          labels take 30px on the left, then 24 equal columns)
 // The "avg" row and the average wake / asleep lines of the Last 7 days card are not here; they belong to that card.
-export function heatGrid({rows = [], color = 'var(--red)', w = plotWidth()}){
+export function heatGrid({rows = [], color = 'var(--red)', axis = true, w = plotWidth()}){
   const lw = 30, slot = (w - lw) / 24, rh = Math.min(Math.round(slot), 18), gap = 2;
   let s = '';
   rows.forEach((r, k) => {
@@ -69,6 +72,7 @@ export function heatGrid({rows = [], color = 'var(--red)', w = plotWidth()}){
     mk.forEach(m => { s += mark(m.kind, lw + m.col * slot + (slot-1)/2, y + rh/2, Math.min(rh, slot) - 5, true); });
   });
   const h = rows.length * (rh + gap);
+  if (!axis) return `<svg width="100%" viewBox="0 0 ${f(w)} ${h}" style="display:block">${s}</svg>`;
   HRS.forEach((hr, i) => { if (i % 3 === 0) s += `<text x="${f(lw + i*slot)}" y="${h + 11}" font-size="10" style="fill:var(--mut)">${hourLab(hr)}</text>`; });
   return `<svg width="100%" viewBox="0 0 ${f(w)} ${h + 15}">${s}</svg>`;
 }
@@ -78,9 +82,10 @@ export function heatGrid({rows = [], color = 'var(--red)', w = plotWidth()}){
 //   pct          how full the bar is, 0-100
 //   color        fill; track = the bar's background; valueColor = colour of the value text
 //   href         makes the whole row a link; sel = shown as the chosen row; watch = bold red name (X, TikTok)
-export function barRow({label, sub = '', value = '', pct = 0, color = 'var(--mut)', track = '', valueColor = '', href = '', sel = false, watch = false}){
+//   icon         ready-made HTML drawn before the label (the sites' dot shapes); not escaped, so never data
+export function barRow({label, sub = '', value = '', pct = 0, color = 'var(--mut)', track = '', valueColor = '', href = '', sel = false, watch = false, icon = ''}){
   const tag = href ? 'a' : 'div';
-  return `<${tag} class="r${sel ? ' sel' : ''}${watch ? ' watch' : ''}"${href ? ` href="${esc(href)}"` : ''}><div class="n">${esc(label)}${sub ? `<div class="d">${esc(sub)}</div>` : ''}</div>`
+  return `<${tag} class="r${sel ? ' sel' : ''}${watch ? ' watch' : ''}"${href ? ` href="${esc(href)}"` : ''}>${icon ? `<div class="i" aria-hidden="true">${icon}</div>` : ''}<div class="n">${esc(label)}${sub ? `<div class="d">${esc(sub)}</div>` : ''}</div>`
     + `<div class="b"${track ? ` style="background:${track}"` : ''}><span style="width:${f(Math.max(0, Math.min(pct, 100)))}%;background:${color}"></span></div>`
     + `<div class="v"${valueColor ? ` style="color:${valueColor}"` : ''}>${esc(value)}</div></${tag}>`;
 }
