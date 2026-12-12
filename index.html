@@ -59,13 +59,29 @@ a.card{display:block;color:inherit;text-decoration:none}a.card.row{display:flex}
 .pill.bad{background:var(--redsoft);color:var(--red)}
 .pill.ok{background:var(--greensoft);color:var(--green)}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
-nav a{flex:1;color:var(--mut);text-decoration:none;font:600 11px -apple-system,Arial;padding:6px 0;min-height:44px;display:flex;flex-direction:column;align-items:center;gap:3px}
-nav a.on{color:var(--ink)}
+nav a{flex:1;color:var(--faint);text-decoration:none;font:500 11px -apple-system,Arial;padding:4px 0 2px;min-height:44px;display:flex;flex-direction:column;align-items:center;gap:2px}
+/* The tab you are on: ink icon and label, filled icon, soft pill behind it. The others stay grey outlines. */
+nav .ico{display:flex;align-items:center;justify-content:center;width:60px;height:30px;border-radius:15px}
 nav svg{width:22px;height:22px}
+nav svg.fill{display:none}
+nav a.on{color:var(--ink);font-weight:700}
+nav a.on .ico{background:var(--btn)}
+nav a.on svg.line{display:none}
+nav a.on svg.fill{display:block}
+/* ---- Pages you swipe between (swipe.js): the one showing, the newer one off to its left, the older one off to its right ---- */
+.pg{margin:0 -16px;padding:0 16px;overflow:hidden;touch-action:pan-y}
+.pg-track{position:relative}
+.pg-pane{display:flow-root}
+.pg-pane[data-side]{position:absolute;top:0;left:0;width:100%;visibility:hidden}
+.pg-pane[data-side="newer"]{transform:translateX(calc(-100% - 32px))}
+.pg-pane[data-side="older"]{transform:translateX(calc(100% + 32px))}
+.pg.live .pg-pane[data-side]{visibility:visible}
+/* Buttons for the same moves, out of sight until reached with the keyboard */
+.pg-btns{position:relative;height:0}
+.pg-btn{position:absolute;right:0;bottom:8px;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;font:600 13px -apple-system,Arial;background:var(--ink);color:var(--card);border-radius:8px}
+.pg-btn:focus-visible{width:auto;height:auto;padding:8px 12px;clip-path:none;z-index:2}
 .dayhead{display:flex;align-items:center;gap:8px}
 .dayhead{margin-top:10px}
-.dayhead a,.dayhead .off{background:var(--btn);color:var(--ink);text-decoration:none;width:44px;height:44px;border-radius:10px;font-size:18px;display:flex;align-items:center;justify-content:center}
-.dayhead .off{opacity:.3}
 .dayhead .t{flex:1;text-align:center;font-weight:600}
 .dayhead .t .sub{font-weight:400;font-size:12px}
 .bars .r{display:flex;align-items:center;gap:10px;padding:5px 0}
@@ -119,9 +135,15 @@ svg text{font-family:-apple-system,Arial,sans-serif}
 <body>
 <main id="view"></main>
 <nav id="nav" class="hide" aria-label="Screens">
-  <a href="#/recent" data-tab="recent"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Recent</a>
-  <a href="#/history" data-tab="history"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>History</a>
-  <a href="#/settings" data-tab="settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  <a href="#/recent" data-tab="recent"><span class="ico" aria-hidden="true">
+    <svg class="line" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    <svg class="fill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v5l3 2" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--btn)"/></svg></span>Recent</a>
+  <a href="#/history" data-tab="history"><span class="ico" aria-hidden="true">
+    <svg class="line" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+    <svg class="fill" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3" fill="currentColor"/><path d="M9 2.5v4M15 2.5v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M3 10.5h18" fill="none" stroke-width="1.8" style="stroke:var(--btn)"/></svg></span>History</a>
+  <a href="#/settings" data-tab="settings"><span class="ico" aria-hidden="true">
+    <svg class="line" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    <svg class="fill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></span>Settings</a>
 </nav>
 <script type="module" src="app.js"></script>
 </body>

@@ -2,7 +2,8 @@
 import {state, today, totalFor, hasDetail, avgDaily, monthCompare, weeks} from './data.js';
 import {iso, dur, change, esc, hoursTick, dayTitle, monthName} from './format.js';
 import {plotWidth} from './charts.js';
-import {href} from './router.js';
+import {href, go} from './router.js';
+import {pager} from './swipe.js';
 
 // The three categories, in the order used everywhere. Each may carry where its numbers come from:
 //   day(date)   minutes that day, null = not known      avg(n)    average minutes a day over the last n days
@@ -36,16 +37,23 @@ function dayCell(date, now){
   const said = CATS.map((c, i) => vals[i] == null ? '' : `, ${c.name} ${dur(vals[i])}`).join('');
   return `<a class="${cls}" href="${href('recent', date === now ? null : date)}" aria-label="${esc(dayTitle(date) + said)}">${inner}</a>`;
 }
+// The month asked for (kept between the first month with data and the current one) and the months either side
+// of it: older = the month before, newer = the month after; null at an end.
+function around(asked){
+  const cur = today().slice(0, 7), first = firstMonth();
+  const month = !asked || asked > cur ? cur : asked < first ? first : asked, [y, m] = month.split('-').map(Number);
+  return {month, cur, older: month > first ? ym(y, m - 2) : null, newer: month < cur ? ym(y, m) : null};
+}
+const monthHref = (to, cur) => href('history', to === cur ? null : to);
+// One month's card. Newer is on the left, as with days: the left arrow goes a month forward, the right arrow a month back.
 function calendar(asked){
-  const now = today(), cur = now.slice(0, 7), first = firstMonth();
-  const month = !asked || asked > cur ? cur : asked < first ? first : asked;
+  const now = today(), {month, cur, older, newer} = around(asked);
   const [y, m] = month.split('-').map(Number), n = new Date(y, m, 0).getDate(), lead = new Date(y, m - 1, 1).getDay();
-  const prev = month > first ? ym(y, m - 2) : null, next = month < cur ? ym(y, m) : null;
-  const arrow = (to, ch, what) => to ? `<a href="${href('history', to === cur ? null : to)}" aria-label="${what}">${ch}</a>` : `<span class="off" aria-hidden="true">${ch}</span>`;
+  const arrow = (to, side, ch, what) => to ? `<a href="${monthHref(to, cur)}" data-go="${side}" aria-label="${what}">${ch}</a>` : `<span class="off" aria-hidden="true">${ch}</span>`;
   let cells = '<div></div>'.repeat(lead);
   for (let d = 1; d <= n; d++) cells += dayCell(`${month}-${String(d).padStart(2, '0')}`, now);
   return `<div class="card cal">
-    <div class="cal-head">${arrow(prev, '‹', 'Previous month')}<div class="t">${monthName(month + '-01')} ${y}</div>${arrow(next, '›', 'Next month')}</div>
+    <div class="cal-head">${arrow(newer, 'newer', '‹', 'Next month')}<div class="t">${monthName(month + '-01')} ${y}</div>${arrow(older, 'older', '›', 'Previous month')}</div>
     <div class="cal-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="cal-dow">${d}</div>`).join('')}${cells}</div>
     <div class="cal-key">${CATS.map(c => `<span><i class="${c.key}"></i>${c.name}</span>`).join('')}</div>
   </div>`;
@@ -96,6 +104,17 @@ function weekCharts(){
 }
 
 // route = {name: 'history', month: 'YYYY-MM' | null (null = the current month)}
+// The calendar is three pages side by side (see swipe.js): this month, the newer month on its left and the older
+// month on its right. Swiping the calendar, its arrows and the arrow keys all slide between them.
+let shown = null, pg = null;
 export function render(route){
-  return `<h1>History</h1>${calendar(route.month)}${averages()}${weekCharts()}`;
+  shown = around(route.month);
+  const pane = (mo, side) => !mo ? '' : `<div class="pg-pane"${side ? ` data-side="${side}" aria-hidden="true" inert` : ''}>${calendar(mo)}</div>`;
+  return `<h1>History</h1><div class="pg"><div class="pg-track">${pane(shown.month)}${pane(shown.newer, 'newer')}${pane(shown.older, 'older')}</div></div>${averages()}${weekCharts()}`;
 }
+export function mount(view){
+  pg = pager(view.querySelector('.pg'), side => go(monthHref(shown[side], shown.cur)));
+  view.querySelectorAll('.pg-pane:not([data-side]) [data-go]').forEach(a => { a.onclick = e => { if (pg.slide(a.dataset.go)) e.preventDefault(); }; });
+}
+// Arrow keys: left = the newer month, right = the older month.
+export function key(k){ if (pg && (k === 'ArrowLeft' || k === 'ArrowRight')) pg.slide(k === 'ArrowLeft' ? 'newer' : 'older'); }

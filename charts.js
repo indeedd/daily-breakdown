@@ -29,7 +29,8 @@ const sleptIn = (sleep, i) => (sleep || []).map(([a, b]) => [Math.max(a, i * 60)
 //   marks       draw the sun / moon above the hour you woke / fell asleep
 //   weekday     tint 9am-6pm as work hours
 //   band        tint other hours instead: {from, to (clock hours, to not included), color}. Overrides weekday.
-//   nowMin      minutes since 3am at the last update, today only: later hours are drawn as not yet happened
+//   nowMin      minutes since 3am at the last update, today only: later hours are drawn as not yet happened,
+//               with a thin tick at that moment
 export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep = null, marks = true, weekday = false, band = weekday ? {from: 9, to: 18, color: 'var(--work)'} : null, nowMin = null, w = plotWidth()}){
   const mk = marks ? marksOf(sleep) : [], top = mk.length ? 16 : 4, ph = 80, slot = w / 24, bw = Math.max(slot - 3, 3);
   const nowCol = nowMin == null ? 24 : Math.floor(nowMin / 60);
@@ -47,6 +48,7 @@ export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep
     if (i % 3 === 0) s += `<text x="${f(x+1)}" y="${top+ph+12}" font-size="10" style="fill:var(--mut)">${hourLab(hr)}</text>`;
   });
   mk.forEach(m => { s += mark(m.kind, m.col * slot + slot/2, 7, 11); });
+  if (nowMin != null) { const x = f(Math.min(nowMin, 1440) / 60 * slot); s += `<line class="now" x1="${x}" x2="${x}" y1="${top - 3}" y2="${top + ph}" stroke-width="1" style="stroke:var(--ink)"><title>Last update</title></line>`; }
   return `<svg width="100%" viewBox="0 0 ${f(w)} ${top+ph+16}">${s}</svg>`;
 }
 

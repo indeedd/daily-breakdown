@@ -5,7 +5,8 @@ import {state, today, dayFor, hasDetail, prevDay, nextDay, nowMinute, totalFor, 
   phoneMin, sleepSegs, sleepPending, SYNC_NOTE, freshness, avgDaily, monthCompare, weeks, SITES, WATCH, siteColor, attemptStats, LEADS, TARGET} from './data.js';
 import {dur, hoursDec, dayTitle, weekday, dayLetter, addDays, isWeekday, monthName, monthShort, D, esc, change, clockLong, dayMinuteClock, LABEL, HRS, hourLab} from './format.js';
 import {hourChart, heatGrid, barList, weekChart, plotWidth} from './charts.js';
-import {href, CATS} from './router.js';
+import {href, go, CATS} from './router.js';
+import {pager} from './swipe.js';
 
 // ---------- Deep work and Wind down: what the app expects ----------
 // Neither is built on the PC yet. Until data.deep / data.wind arrive, each view shows the made-up SAMPLE below
@@ -83,7 +84,9 @@ function mainCard(total, over){
     const p = f(pos(v)), left = below ? p < 45 : p <= 55, t = `${text} <b>${dur(v)}</b>`, a = below ? '▴' : '▾';
     return `<div class="mk" style="left:${p}%"></div><div class="ml${below ? ' below' : ''}" style="${left ? `left:calc(${p}% - 4px)` : `right:calc(${f(100 - p)}% - 6px)`}">${left ? a + ' ' + t : t + ' ' + a}</div>`;
   };
-  return card(`<div class="row"><div class="big" style="color:${tone}">${dur(total)}</div><div class="sp"></div><span class="tag" style="background:${tone}">${over ? 'OVER' : 'UNDER'}</span></div>
+  const n = TARGET / 60;
+  return card(`<div class="row top1"><div class="big" style="color:${tone}">${dur(total)}</div><div class="sp"></div>
+      <div class="tagcol"><span class="tag" style="background:${tone}">${over ? 'OVER' : 'UNDER'}</span><span class="tgt">Target: ${n} hour${n === 1 ? '' : 's'}</span></div></div>
     <div class="gauge"><div class="track"><span style="width:${f(pos(total))}%"></span></div>${marker(avgDaily(7), LABEL.avg7, false)}${marker(avgDaily(30), LABEL.avg30, true)}</div>
     ${monthRow(monthCompare(), false, false)}`);
 }
@@ -134,22 +137,24 @@ const ICON = {
   TikTok: '<i class="ic tt"></i>', YouTube: '<i class="ic yt"></i>', 'HBO Max': '<i class="ic hbo"></i><i class="ic hbo"></i>', Instagram: '<i class="ic ig"></i>',
   Games: '<i class="ic gm1"></i><i class="ic gm2"></i>', Other: '<i class="ic ot"></i><i class="ic ot"></i><i class="ic ot"></i>',
 };
-// One list of sites in the fixed order. X and TikTok are always there ("—" while the PC does not report them);
-// the rest only when they have a minute. Phone minutes for X / TikTok get rows of their own underneath and are
+// One list of sites in the fixed order, each only when it has a minute. pin = X and TikTok are always there
+// ("—" while the PC does not report them): on for the Last 7 days list, off for a single day, where they show only
+// when they have minutes. Phone minutes for X / TikTok get rows of their own underneath, by the same rule, and are
 // never added in. phone = {X, TikTok} or null.
-function siteList(sites, phone){
+function siteList(sites, phone, pin){
   const v = {}; Object.entries(sites).forEach(([n, x]) => { const k = SITES.includes(n) ? n : 'Other'; v[k] = (v[k] || 0) + (x || 0); });
-  const shown = SITES.filter(n => WATCH.includes(n) || v[n] >= .5);
-  const mx = Math.max(1, ...shown.map(n => v[n] || 0), ...(phone ? WATCH.map(n => phone[n] || 0) : []));
+  const shown = SITES.filter(n => (pin && WATCH.includes(n)) || v[n] >= .5);
+  const onPhone = phone ? WATCH.filter(n => pin || phone[n] >= .5) : [];
+  const mx = Math.max(1, ...shown.map(n => v[n] || 0), ...onPhone.map(n => phone[n] || 0));
   const row = (n, x) => ({icon: ICON[n], label: n, value: x == null ? '—' : dur(x), pct: x ? Math.max(1, x / mx * 100) : 0, color: siteColor(n), watch: WATCH.includes(n)});
-  return barList(shown.map(n => row(n, n in v ? v[n] : null)), 'sites')
-    + (phone ? `<div class="mini phone">Phone</div>` + barList(WATCH.map(n => row(n, phone[n])), 'sites') : '');
+  return (shown.length ? barList(shown.map(n => row(n, n in v ? v[n] : null)), 'sites') : '<div class="note none">None</div>')
+    + (onPhone.length ? `<div class="mini phone">Phone</div>` + barList(onPhone.map(n => row(n, phone[n])), 'sites') : '');
 }
 function sitesCard(date, d){
   const isToday = date === today(), ws = weekSites(date);
   const each = ws.dates.map(phoneMin), weekPhone = each[0] && Object.fromEntries(WATCH.map(n => [n, each.some(p => p[n] != null) ? sum(each.map(p => p[n] || 0)) : null]));
-  return card(`<div class="mini">${isToday ? 'Today' : date === addDays(today(), -1) ? 'Yesterday' : dayTitle(date)}</div>${siteList(d.sites, phoneMin(date))}
-    <div class="mini wk">Last 7 days · ${ws.label}</div>${siteList(ws.sites, weekPhone)}`);
+  return card(`<div class="mini">${isToday ? 'Today' : date === addDays(today(), -1) ? 'Yesterday' : dayTitle(date)}</div>${siteList(d.sites, phoneMin(date), false)}
+    <div class="mini wk">Last 7 days · ${ws.label}</div>${siteList(ws.sites, weekPhone, true)}`);
 }
 function leadsCard(atts){
   const c = {}; atts.forEach(a => { c[a.lead] = (c[a.lead] || 0) + 1; });
@@ -235,47 +240,74 @@ function wind(date, m){
 // ---------- the screen ----------
 // route = {name: 'recent', date: 'YYYY-MM-DD' (always set, never after today), cat: 'deep' | 'wind' | 'distraction' (always set; remembered between visits)}
 let last = null;   // where the toggle's thumb was when the screen was last drawn: {i, theme}
-export function render(route){
-  const {date, cat} = route, isToday = date === today(), prev = prevDay(date), next = nextDay(date), fr = freshness();
+// One day's page: date header, toggle, change line and the panel. cur = it is the page being shown (the pages
+// either side of it are drawn the same way, but still: no sliding thumb, no fade-in).
+function page(date, cat, cur){
+  const isToday = date === today(), fr = freshness();
   const known = isToday || hasDetail(date);
   const d = dayFor(date) && hasDetail(date) ? dayFor(date) : {date, total: 0, hours: Array(24).fill(0), sites: {}, attempts: []};
   const total = totalFor(date) ?? 0, over = total > TARGET;
   const m = cat === 'distraction' ? null : model(cat, date);
   const theme = cat === 'distraction' ? (over ? 'over' : 'under') : cat, i = CATS.indexOf(cat);
-  const from = last && (last.i !== i || last.theme !== theme) ? last : {i, theme}, moved = !!last && last.i !== i;
+  const from = cur && last && (last.i !== i || last.theme !== theme) ? last : {i, theme}, moved = cur && !!last && last.i !== i;
 
-  const arrow = (to, ch, what) => to ? `<a href="${href('recent', to === today() ? null : to)}" aria-label="${what}">${ch}</a>` : `<span class="off" aria-disabled="true" aria-label="${what}">${ch}</span>`;
   const sub = isToday ? `Today so far · <span${fr.old ? ' class="old"' : ''}>updated ${fr.old ? fr.when : clockLong(fr.at)}</span>` : (date === addDays(today(), -1) ? 'Yesterday · ' : '') + '3am to 3am';
   // The change line, under the chosen word only.
   const ch = cat === 'distraction' ? dayChange(date) : m.diff == null ? null : {now: m.diff, then: 0, vs: m.vs, byNow: m.byNow};
   const c = known && ch ? change(ch.now - ch.then, cat !== 'distraction') : null;
   const tabs = CATS.map(k => `<a role="tab" aria-selected="${k === cat}" href="${href('recent', isToday ? null : date, k)}">${NAMES[k]}</a>`).join('');
-  const head = `<div class="top"><h1>Recent</h1>
-    <div class="dayhead">${arrow(prev, '‹', 'Previous day')}<div class="t">${dayTitle(date)}<div class="sub">${sub}</div></div>${arrow(next, '›', 'Next day')}</div>
+  const head = `<div class="top">
+    <div class="dayhead"><div class="t">${dayTitle(date)}<div class="sub">${sub}</div></div></div>
     ${state.error ? `<div class="err">${esc(state.error)} Showing the last saved data.</div>` : ''}
     <div class="seg" role="tablist" aria-label="Category"><div class="thumb" data-i="${i}" data-theme="${theme}" style="transform:translateX(calc(${from.i} * (100% + 2px)));background-color:var(--${from.theme})"></div>${tabs}</div>
     <div class="chg">${CATS.map(k => `<div${k === cat && moved ? ' class="in late"' : ''}>${k === cat && c ? delta(c, vsDay(ch)) : ''}</div>`).join('')}</div></div>`;
 
-  const title = cat === 'distraction' ? 'Distraction' + (known && !over ? ' · under target' : '') : NAMES[cat];
   const body = !known ? card('No detail', 'note')
     : cat === 'distraction' ? distraction(date, d, total, over) : cat === 'deep' ? deep(date, m) : wind(date, m);
   return `<div class="rc" data-cat="${theme}">${head}
-    <div class="panel${moved ? ' in' : ''}"><div class="ph"><span>${title}</span>${m && m.sample && known ? '<span class="samp">Sample numbers</span>' : ''}</div>${body}</div></div>`;
+    <div class="panel${moved ? ' in' : ''}"><div class="ph"><span>${NAMES[cat]}</span>${m && m.sample && known ? '<span class="samp">Sample numbers</span>' : ''}</div>${body}</div></div>`;
 }
-// After each draw: slide the thumb from where it was to the chosen word.
+// The screen is three pages side by side: the day being shown, the newer day on its left and the older day on its
+// right (see swipe.js). Swiping, the arrow keys (left = newer, right = older) and two buttons that only show when
+// reached with the keyboard all move between them. Back stops at the oldest day with hourly detail, forward at today.
+let shown = null, pg = null, refocus = null;
+export function render(route){
+  const {date, cat} = route, older = prevDay(date), newer = nextDay(date);
+  shown = {date, older, newer};
+  const pane = (d, side) => !d ? '' : `<div class="pg-pane"${side ? ` data-side="${side}" aria-hidden="true" inert` : ''}>${page(d, cat, !side)}</div>`;
+  const btn = (to, side, what) => `<button class="pg-btn" data-go="${side}"${to ? '' : ' disabled'}>${what}</button>`;
+  return `<h1 class="rc-h1">Recent</h1><div class="pg-btns">${btn(older, 'older', 'Previous day')}${btn(newer, 'newer', 'Next day')}</div>
+    <div class="pg"><div class="pg-track">${pane(date)}${pane(newer, 'newer')}${pane(older, 'older')}</div></div>`;
+}
+// After each draw: make the pages swipeable, and slide the thumb from where it was to the chosen word.
 export function mount(view){
-  const t = view.querySelector('.rc .thumb'); if (!t) return;
+  const wrap = view.querySelector('.pg');
+  pg = pager(wrap, side => {
+    const to = shown[side], t = wrap.querySelector(`.pg-pane[data-side="${side}"] .thumb`);
+    if (t) last = {i: +t.dataset.i, theme: t.dataset.theme};     // the page sliding in already shows its own colour
+    go(href('recent', to === today() ? null : to));              // the category is remembered, so it need not be in the address
+  });
+  view.querySelectorAll('.pg-btn').forEach(b => { b.onclick = () => { if (pg.slide(b.dataset.go)) refocus = b.dataset.go; }; });
+  if (refocus) { const b = view.querySelector(`.pg-btn[data-go="${refocus}"]:not([disabled])`) || view.querySelector('.pg-btn:not([disabled])'); refocus = null; if (b) b.focus(); }
+  const t = view.querySelector('.pg-pane:not([data-side]) .thumb'); if (!t) return;
   const i = +t.dataset.i, theme = t.dataset.theme;
   if (last && (last.i !== i || last.theme !== theme)) { t.getBoundingClientRect(); t.style.transform = `translateX(calc(${i} * (100% + 2px)))`; t.style.backgroundColor = `var(--${theme})`; }
   last = {i, theme};
 }
+// Arrow keys: left = the newer day, right = the older day (the way the pages lie).
+export function key(k){ if (pg && (k === 'ArrowLeft' || k === 'ArrowRight')) pg.slide(k === 'ArrowLeft' ? 'newer' : 'older'); }
 
 // ---------- styles (this screen only; colours come from the tokens in index.html, plus the few icon colours here) ----------
 const CSS = `
 .rc{--ico-tiktok:#25c7c2;--ico-instagram:#f58a1f}
+.rc-h1{margin:0 0 12px;line-height:1.2}
 .rc .top{display:flex;flex-direction:column;gap:12px}
-.rc h1{margin:0;line-height:1.2}
-.rc .dayhead{margin:0}
+.rc .dayhead{margin:0;min-height:44px}
+.rc .row.top1{align-items:flex-start}
+.rc .tagcol{display:flex;flex-direction:column;align-items:center;gap:5px;margin-top:4px}
+.rc .tagcol .tag{font-size:14px;line-height:1.2;padding:8px 14px}
+.rc .tgt{font-size:11px;line-height:1.2;color:var(--faint);white-space:nowrap}
+.rc .note.none{margin:4px 0}
 .rc .dayhead .old{color:var(--red);font-weight:600}
 .rc .err{margin:0}
 .rc .seg{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--rail);border-radius:30px;padding:4px}
@@ -317,11 +349,11 @@ const CSS = `
 .rc .mon{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mut)}
 .rc .mon span{font-size:12px;font-weight:600;color:var(--ink)}
 .rc .metrics{padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.rc .metrics>div{background:var(--bg);border-radius:10px;padding:12px;text-align:center}
+.rc .metrics>div{background:var(--bg);border-radius:10px;padding:12px;text-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center}
 .rc .metrics>div>b{display:block;font-size:22px;line-height:1.2}
 .rc .metrics>div>span{font-size:11px;color:var(--mut)}
 .rc .metrics .dl{margin-top:2px;white-space:nowrap}
-.rc .dots{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;margin-top:4px}
+.rc .dots{align-self:stretch;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;margin-top:4px}
 .rc .dots div{display:flex;flex-direction:column;align-items:center;gap:1px}
 .rc .dots i{width:9px;height:9px;border-radius:50%}
 .rc .dots span{font-size:9px;color:var(--mut)}
