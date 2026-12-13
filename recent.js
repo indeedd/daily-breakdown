@@ -243,7 +243,7 @@ function wind(date, m){
 let last = null;   // where the toggle's thumb was when the screen was last drawn: {i, theme}
 // The colour theme of a day's page: the category, or for Distraction whether the day is over or under the target.
 const themeOf = (date, cat) => cat !== 'distraction' ? cat : (totalFor(date) ?? 0) > TARGET ? 'over' : 'under';
-// The category toggle. It is drawn twice, in the page and in the pinned bar, and both work the same way.
+// The category toggle.
 // anim = draw the thumb where it was last time, so mount() can slide it to the chosen word.
 function toggle(date, cat, anim){
   const i = CATS.indexOf(cat), theme = themeOf(date, cat), from = anim && last && (last.i !== i || last.theme !== theme) ? last : {i, theme};
@@ -252,25 +252,26 @@ function toggle(date, cat, anim){
 }
 // What goes beside the date: when the numbers were last updated (red once they are old), "Yesterday", or nothing.
 const updated = () => { const fr = freshness(); return `<span${fr.old ? ' class="old"' : ''}>${fr.old ? fr.when : clockLong(fr.at)}</span>`; };
-// One day's page: date header, toggle, change line and the panel. cur = it is the page being shown (the pages
-// either side of it are drawn the same way, but still: no sliding thumb, no fade-in).
+// One day's page: the header that sticks (date line and toggle), the change line and the panel. cur = it is the
+// page being shown (the pages either side of it are drawn the same way, but still: no sliding thumb, no fade-in).
 function page(date, cat, cur){
-  const isToday = date === today(), fr = freshness();
+  const isToday = date === today();
   const known = isToday || hasDetail(date);
   const d = dayFor(date) && hasDetail(date) ? dayFor(date) : {date, total: 0, hours: Array(24).fill(0), sites: {}, attempts: []};
   const total = totalFor(date) ?? 0, over = total > TARGET;
   const m = cat === 'distraction' ? null : model(cat, date);
   const theme = themeOf(date, cat), moved = cur && !!last && last.i !== CATS.indexOf(cat);
 
-  const sub = isToday ? `Today so far · <span${fr.old ? ' class="old"' : ''}>updated ${fr.old ? fr.when : clockLong(fr.at)}</span>` : date === addDays(today(), -1) ? 'Yesterday' : '';
+  const beside = isToday ? 'Today · ' + updated() : date === addDays(today(), -1) ? 'Yesterday' : '';
   // The change line, under the chosen word only.
   const ch = cat === 'distraction' ? dayChange(date) : m.diff == null ? null : {now: m.diff, then: 0, vs: m.vs, byNow: m.byNow};
   const c = known && ch ? change(ch.now - ch.then, cat !== 'distraction') : null;
-  const head = `<div class="top">
-    <div class="dayhead"><div class="t">${dayTitle(date)}<div class="sub">${sub}</div></div></div>
-    ${state.error ? `<div class="err">${esc(state.error)} Showing the last saved data.</div>` : ''}
-    ${toggle(date, cat, cur)}
-    <div class="chg">${CATS.map(k => `<div${k === cat && moved ? ' class="in late"' : ''}>${k === cat && c ? delta(c, vsDay(ch)) : ''}</div>`).join('')}</div></div>`;
+  // .pin sticks to the top of the screen once the page has scrolled up to it; the empty .pin-at just before it
+  // marks where it started, so frost() can tell how far past that point the page is.
+  const head = `${state.error ? `<div class="err">${esc(state.error)} Showing the last saved data.</div>` : ''}
+    <div class="pin-at"></div>
+    <div class="pin" style="--p:${frosted}"><div class="pin-d"><b>${dayTitle(date)}</b>${beside ? `<span>${beside}</span>` : ''}</div>${toggle(date, cat, cur)}</div>
+    <div class="chg">${CATS.map(k => `<div${k === cat && moved ? ' class="in late"' : ''}>${k === cat && c ? delta(c, vsDay(ch)) : ''}</div>`).join('')}</div>`;
 
   const body = !known ? card('No detail', 'note')
     : cat === 'distraction' ? distraction(date, d, total, over) : cat === 'deep' ? deep(date, m) : wind(date, m);
@@ -281,29 +282,31 @@ function page(date, cat, cur){
 // right (see swipe.js). Swiping, the arrow keys (left = newer, right = older) and two buttons that only show when
 // reached with the keyboard all move between them. Back stops at the oldest day with hourly detail, forward at today.
 //
-// Once the date header and toggle have scrolled away, a bar pinned to the top shows the date on one line and the
-// same toggle at full size. It sits outside the pages, so it stays put while they slide.
-let shown = null, pg = null, refocus = null, stuck = false;
-function sync(){
-  const bar = document.querySelector('.stk'), seg = document.querySelector('.pg-pane:not([data-side]) .seg');
-  if (!bar || !seg) return;
-  stuck = seg.getBoundingClientRect().bottom <= 8;
-  bar.classList.toggle('on', stuck); bar.inert = !stuck; bar.setAttribute('aria-hidden', String(!stuck));
+// The date line and the toggle are one header that sticks (position: sticky) under the status bar while the rest
+// scrolls beneath it. It has no background until it is pinned; then a frosted background, bottom border and shadow
+// come in over the first 20px of scrolling past that point, following the scroll (or all at once if the phone
+// asks for reduced motion). Its size never changes, so nothing jumps. Each page has its own, so it slides with the page.
+let shown = null, pg = null, refocus = null, frosted = 0;
+const FADE = 20;
+function frost(){
+  const pin = document.querySelector('.pg-pane:not([data-side]) .pin'); if (!pin) return;
+  const past = (parseFloat(getComputedStyle(pin).top) || 0) - pin.previousElementSibling.getBoundingClientRect().top;
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const p = still ? +(past > 0) : Math.max(0, Math.min(1, past / FADE));
+  if (p === frosted && pin.style.getPropertyValue('--p') === String(p)) return;
+  frosted = p; document.querySelectorAll('.rc .pin').forEach(e => e.style.setProperty('--p', p));
 }
-if (typeof addEventListener === 'function') { addEventListener('scroll', sync, {passive: true}); addEventListener('resize', sync); }
+if (typeof addEventListener === 'function') { addEventListener('scroll', frost, {passive: true}); addEventListener('resize', frost); }
 export function render(route){
   const {date, cat} = route, older = prevDay(date), newer = nextDay(date);
-  const beside = date === today() ? 'Today · ' + updated() : date === addDays(today(), -1) ? 'Yesterday' : '';
-  const bar = `<div class="stk rc${stuck ? ' on' : ''}"${stuck ? '' : ' inert aria-hidden="true"'}><div class="stk-in">
-    <div class="stk-d"><b>${dayTitle(date)}</b>${beside ? `<span>${beside}</span>` : ''}</div>${toggle(date, cat, true)}</div></div>`;
   shown = {date, older, newer};
   const pane = (d, side) => !d ? '' : `<div class="pg-pane"${side ? ` data-side="${side}" aria-hidden="true" inert` : ''}>${page(d, cat, !side)}</div>`;
   const btn = (to, side, what) => `<button class="pg-btn" data-go="${side}"${to ? '' : ' disabled'}>${what}</button>`;
   return `<h1 class="rc-h1">Recent</h1><div class="pg-btns">${btn(older, 'older', 'Previous day')}${btn(newer, 'newer', 'Next day')}</div>
-    <div class="pg"><div class="pg-track">${pane(date)}${pane(newer, 'newer')}${pane(older, 'older')}</div></div>${bar}`;
+    <div class="pg"><div class="pg-track">${pane(date)}${pane(newer, 'newer')}${pane(older, 'older')}</div></div>`;
 }
-// After each draw: make the pages swipeable, show or hide the pinned bar, and slide both thumbs from where they
-// were to the chosen word.
+// After each draw: make the pages swipeable, set the header's background for where the page is, and slide the
+// thumb from where it was to the chosen word.
 export function mount(view){
   const wrap = view.querySelector('.pg');
   pg = pager(wrap, side => {
@@ -313,10 +316,10 @@ export function mount(view){
   });
   view.querySelectorAll('.pg-btn').forEach(b => { b.onclick = () => { if (pg.slide(b.dataset.go)) refocus = b.dataset.go; }; });
   if (refocus) { const b = view.querySelector(`.pg-btn[data-go="${refocus}"]:not([disabled])`) || view.querySelector('.pg-btn:not([disabled])'); refocus = null; if (b) b.focus(); }
-  sync();
-  const thumbs = [...view.querySelectorAll('.pg-pane:not([data-side]) .thumb, .stk .thumb')]; if (!thumbs.length) return;
-  const i = +thumbs[0].dataset.i, theme = thumbs[0].dataset.theme;
-  if (last && (last.i !== i || last.theme !== theme)) thumbs.forEach(t => { t.getBoundingClientRect(); t.style.transform = `translateX(calc(${i} * (100% + 2px)))`; t.style.backgroundColor = `var(--${theme})`; });
+  frost();
+  const t = view.querySelector('.pg-pane:not([data-side]) .thumb'); if (!t) return;
+  const i = +t.dataset.i, theme = t.dataset.theme;
+  if (last && (last.i !== i || last.theme !== theme)) { t.getBoundingClientRect(); t.style.transform = `translateX(calc(${i} * (100% + 2px)))`; t.style.backgroundColor = `var(--${theme})`; }
   last = {i, theme};
 }
 // Arrow keys: left = the newer day, right = the older day (the way the pages lie).
@@ -326,20 +329,23 @@ export function key(k){ if (pg && (k === 'ArrowLeft' || k === 'ArrowRight')) pg.
 const CSS = `
 .rc{--ico-tiktok:#25c7c2;--ico-instagram:#f58a1f}
 .rc-h1{margin:0 0 12px;line-height:1.2}
-.rc .top{display:flex;flex-direction:column;gap:12px}
-.rc .dayhead{margin:0;min-height:44px}
+.rc .pin{position:sticky;top:env(safe-area-inset-top,0px);z-index:3;margin:0 -16px;padding:8px 16px 10px;display:flex;flex-direction:column;gap:8px}
+.rc .pin::before{content:"";position:absolute;z-index:-1;left:0;right:0;bottom:0;top:calc(-1 * env(safe-area-inset-top,0px));background:var(--frost);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);box-shadow:0 4px 14px var(--shade);opacity:var(--p,0);pointer-events:none}
+.rc .pin-d{display:flex;align-items:baseline;justify-content:center;gap:8px;white-space:nowrap}
+.rc .pin-d b{font-size:15px;font-weight:700}
+.rc .pin-d>span{font-size:12px;color:var(--mut)}
+.rc .pin-d .old{color:var(--red);font-weight:600}
 .rc .row.top1{align-items:flex-start}
 .rc .tagcol{display:flex;flex-direction:column;align-items:center;gap:5px;margin-top:4px}
 .rc .tagcol .tag{font-size:14px;line-height:1.2;padding:8px 14px}
 .rc .tgt{font-size:11px;line-height:1.2;color:var(--faint);white-space:nowrap}
 .rc .note.none{margin:4px 0}
-.rc .dayhead .old{color:var(--red);font-weight:600}
-.rc .err{margin:0}
+.rc .err{margin:0 0 4px}
 .rc .seg{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--rail);border-radius:30px;padding:4px}
 .rc .seg a{position:relative;z-index:1;min-height:52px;display:flex;align-items:center;justify-content:center;border-radius:26px;font-size:13px;font-weight:600;color:var(--rail-ink);text-decoration:none;transition:color .25s ease}
 .rc .seg a[aria-selected=true]{color:var(--card)}
 .rc .thumb{position:absolute;left:4px;top:4px;bottom:4px;width:calc((100% - 12px) / 3);border-radius:26px;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .25s ease,background-color .25s ease}
-.rc .chg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:0 4px;margin-top:-6px;min-height:17px}
+.rc .chg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:0 4px;margin-top:-4px;min-height:17px}
 .rc .chg>div{display:flex;justify-content:center;gap:4px;white-space:nowrap;font-size:12px;font-weight:700}
 .rc .chg span,.rc .dl span{font-weight:400;color:var(--mut)}
 .rc .panel{margin:14px -8px 0;background:var(--tint);border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:10px}
@@ -392,39 +398,6 @@ const CSS = `
 .rc .sites .r{gap:8px;padding:5px 6px;margin:1px -6px;border-radius:8px}
 .rc .sites .r.watch{background:var(--watch-bg)}
 .rc .lead .n{width:84px}
-.stk{position:fixed;left:0;right:0;top:0;z-index:5;padding:calc(env(safe-area-inset-top) + 8px) 16px 10px;background:var(--frost);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);box-shadow:0 4px 14px var(--shade);opacity:0;visibility:hidden;transition:opacity .15s ease,visibility 0s .15s}
-.stk.on{opacity:1;visibility:visible;transition:opacity .15s ease}
-.stk-in{max-width:528px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
-.stk-d{display:flex;align-items:baseline;justify-content:center;gap:8px;white-space:nowrap}
-.stk-d b{font-size:15px;font-weight:700}
-.stk-d>span{font-size:12px;color:var(--mut)}
-.stk-d .old{color:var(--red);font-weight:600}
-@media (prefers-reduced-motion:reduce){.stk,.stk.on{transition:none}}
-.rc .sites .i{width:22px;display:flex;align-items:center;gap:2px}
-.rc .sites .n{width:62px;font-size:11px;color:var(--mut)}
-.rc .ic{display:inline-block;box-sizing:border-box;border-radius:50%}
-.rc .ic.tt{width:12px;height:12px;background:var(--ico-tiktok);border:3px solid var(--site-tiktok)}
-.rc .ic.yt{width:13px;height:13px;background:var(--card);border:4px solid var(--site-youtube)}
-.rc .ic.ig{width:13px;height:13px;background:var(--ico-instagram);border:4px solid var(--site-instagram)}
-.rc .ic.hbo{width:8px;height:8px;background:var(--site-hbo)}
-.rc .ic.gm1{width:9px;height:9px;background:var(--card);border:3px solid var(--site-games)}
-.rc .ic.gm2{width:9px;height:9px;background:var(--site-games)}
-.rc .ic.ot{width:4px;height:4px;background:var(--site-other)}
-.rc .lead .v,.rc .ends .v{width:28px}
-.rc .ends .n{width:110px}
-.rc .excl .n{width:118px}
-.rc .excl .d{font-size:11px;color:var(--mut)}
-.rc .excl .v{width:52px}
-.rc .row.base{align-items:baseline}
-.rc .vsavg{font-size:13px}
-.rc .vsavg b{font-weight:600}
-.rc .sub.first{margin-top:6px}
-.rc .lst{margin-top:-4px}
-.rc .lst>div{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--soft);font-size:13px}
-.rc .lst b{width:112px;font-weight:600;white-space:nowrap}
-.rc .lst span{flex:1;min-width:0;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rc .lst em{font-style:normal;font-weight:700;color:var(--theme)}
-.rc .rec .stat b{color:var(--theme)}
 `;
 if (typeof document !== 'undefined' && !document.getElementById('recent-css')) {
   const s = document.createElement('style'); s.id = 'recent-css'; s.textContent = CSS; document.head.appendChild(s);

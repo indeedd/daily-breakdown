@@ -21,7 +21,7 @@
   --red:#c8322b;--redsoft:#f6dcda;--green:#0a7a3c;--greensoft:#d7ecdd;--blue:#2a78d6;
   /* watch items (X, TikTok): name colour and the block behind their row */
   --watch:#8e1c1c;--watch-bg:#f9d9d6;
-  /* the bar pinned over a scrolled page: see-through page colour and its shadow */
+  /* behind the header once it is pinned over a scrolled page: see-through page colour and its shadow */
   --frost:rgba(244,245,247,.92);--shade:rgba(20,22,26,.06);
   /* category toggle: the grey rail and the words not chosen */
   --rail:#e3e5e8;--rail-ink:#3d4148;
@@ -73,7 +73,8 @@ nav a.on .ico{background:var(--btn)}
 nav a.on svg.line{display:none}
 nav a.on svg.fill{display:block}
 /* ---- Pages you swipe between (swipe.js): the one showing, the newer one off to its left, the older one off to its right ---- */
-.pg{margin:0 -16px;padding:0 16px;overflow:hidden;touch-action:pan-y}
+/* overflow: clip (not hidden) so a header inside a page can still stick to the top of the screen */
+.pg{margin:0 -16px;padding:0 16px;overflow:hidden;overflow:clip;touch-action:pan-y}
 .pg-track{position:relative}
 .pg-pane{display:flow-root}
 .pg-pane[data-side]{position:absolute;top:0;left:0;width:100%;visibility:hidden}
@@ -84,10 +85,6 @@ nav a.on svg.fill{display:block}
 .pg-btns{position:relative;height:0}
 .pg-btn{position:absolute;right:0;bottom:8px;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;font:600 13px -apple-system,Arial;background:var(--ink);color:var(--card);border-radius:8px}
 .pg-btn:focus-visible{width:auto;height:auto;padding:8px 12px;clip-path:none;z-index:2}
-.dayhead{display:flex;align-items:center;gap:8px}
-.dayhead{margin-top:10px}
-.dayhead .t{flex:1;text-align:center;font-weight:600}
-.dayhead .t .sub{font-weight:400;font-size:12px}
 .bars .r{display:flex;align-items:center;gap:10px;padding:5px 0}
 .bars .n{width:92px;font-size:13px}
 .bars .b{flex:1;height:12px;background:var(--soft);border-radius:3px;overflow:hidden}
