@@ -10,6 +10,12 @@
 //                       <div class="pg-pane" data-side="older" aria-hidden="true" inert>…</div>
 //                     </div></div>
 // and calls pager(thatDiv, side => go to the page on that side). Layout is in index.html (.pg).
+// True from the moment a page starts following a finger (or sliding by itself) until it has come to rest. The app
+// holds back any redraw while this is true, and is told when it ends.
+let active = false, ended = () => {};
+export const swiping = () => active;
+export const onSwipeEnd = fn => { ended = fn; };
+
 const SLIDE = 'transform .3s cubic-bezier(.22,.8,.3,1)', SPRING = 'transform .38s cubic-bezier(.3,1.35,.5,1)', EASE_BACK = 'transform .3s cubic-bezier(.2,.8,.3,1)';
 
 export function pager(wrap, onGo){
@@ -18,19 +24,19 @@ export function pager(wrap, onGo){
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let st = null, busy = false;
   const place = (x, how) => { track.style.transition = how || 'none'; track.style.transform = x ? `translateX(${x}px)` : ''; };
-  const rest = () => { wrap.classList.remove('live'); track.style.transition = ''; };
+  const rest = () => { if (!active && !wrap.classList.contains('live')) return; wrap.classList.remove('live'); track.style.transition = ''; track.style.transform = ''; active = false; ended(); };
   // Past an end there is no page to show: the page moves less and less the further the finger goes.
   const rubber = (d, w) => Math.sign(d) * (1 - 1 / (Math.abs(d) * .55 / w + 1)) * w;
 
   // Finish the move: across to the page on that side, or (side null) back to where it was.
   function settle(side, fromEnd){
     if (!side) {
-      if (!track.style.transform) return rest();
-      track.addEventListener('transitionend', rest, {once: true});
-      return place(0, still ? 'none' : fromEnd ? EASE_BACK : SPRING);
+      if (!track.style.transform || still) return rest();
+      track.addEventListener('transitionend', rest, {once: true}); setTimeout(rest, 500);   // the timer is in case the transition never reports back
+      return place(0, fromEnd ? EASE_BACK : SPRING);
     }
     busy = true;
-    const done = () => { if (!busy) return; busy = false; onGo(side); };
+    const done = () => { if (!busy) return; busy = false; active = false; onGo(side); };
     if (still) return done();
     track.addEventListener('transitionend', done, {once: true}); setTimeout(done, 450);   // the timer is for a slide that had nowhere left to go
     place(side === 'newer' ? wrap.clientWidth : -wrap.clientWidth, SLIDE);
@@ -46,7 +52,7 @@ export function pager(wrap, onGo){
     if (!st.mode) {                                    // wait to see which way the finger is going
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       st.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
-      if (st.mode === 'x') { st.off = dx; wrap.classList.add('live'); }
+      if (st.mode === 'x') { st.off = dx; wrap.classList.add('live'); active = true; }
     }
     if (st.mode !== 'x') return;                       // up and down is ordinary scrolling
     e.preventDefault();
@@ -69,6 +75,6 @@ export function pager(wrap, onGo){
 
   return {
     // Slide to the page on that side without a finger (hidden buttons, arrow keys). Nothing happens at an end.
-    slide(side){ if (busy || !has(side)) return false; wrap.classList.add('live'); track.getBoundingClientRect(); settle(side); return true; },
+    slide(side){ if (busy || !has(side)) return false; wrap.classList.add('live'); active = true; track.getBoundingClientRect(); settle(side); return true; },
   };
 }

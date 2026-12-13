@@ -2,7 +2,7 @@
 // sums every screen needs. Reads from your Google Apps Script (read address + READ_KEY saved on this phone only).
 import {D, iso, addDays, monthName, monthShort, isWeekday, dateRange} from './format.js';
 
-export const VER = 11;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
+export const VER = 12;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
 
 export const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
@@ -71,7 +71,8 @@ export const hasConnection = () => !!(cleanUrl(store.get('url')) && store.get('k
 
 // ---------- loading ----------
 // state.data is the normalized data (null until something has loaded). Screens read it; only load() writes it.
-export const state = {data: null, loading: false, error: null};
+// state.rev goes up each time the data really changes, so the app can tell "same numbers again" from "new numbers".
+export const state = {data: null, rev: 0, loading: false, error: null};
 const subs = [];
 export const onChange = fn => { subs.push(fn); };
 const emit = () => subs.forEach(fn => fn());
@@ -81,7 +82,7 @@ let loadSeq = 0, loadCtl = null;
 export async function load(){
   if (!hasConnection()) { emit(); return false; }
   const cached = store.get('data');
-  if (cached && !state.data) { try { state.data = normalize(JSON.parse(cached)); } catch(e){} }
+  if (cached && !state.data) { try { state.data = normalize(JSON.parse(cached)); state.rev++; } catch(e){} }
   const me = ++loadSeq;                       // only the newest attempt may report back
   if (loadCtl) loadCtl.abort();
   const ctl = loadCtl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
@@ -107,7 +108,8 @@ export async function load(){
   } finally { clearTimeout(timer); }
   if (me !== loadSeq) return false;           // a newer attempt has started; let that one speak
   state.loading = false; state.error = err;
-  if (j) { state.data = normalize(j); store.set('data', JSON.stringify(j)); }
+  if (j) { const txt = JSON.stringify(j);     // the same reply as the saved copy changes nothing on the screen
+    if (!state.data || txt !== store.get('data')) { state.data = normalize(j); state.rev++; store.set('data', txt); } }
   emit();
   return !!j;
 }
