@@ -282,7 +282,8 @@ function toggle(date, cat, anim){
   return `<div class="seg" role="tablist" aria-label="Category"><div class="thumb" data-i="${i}" data-theme="${theme}" style="transform:translateX(calc(${from.i} * (100% + 2px)));background-color:var(--${from.theme})"></div>`
     + CATS.map(k => `<a role="tab" aria-selected="${k === cat}" href="${href('recent', date === today() ? null : date, k)}">${NAMES[k]}</a>`).join('') + '</div>';
 }
-// What goes beside the date: when the numbers were last updated (red once they are old), "Yesterday", or nothing.
+// What goes beside the date. Today: a gold "Today" pill, then when the numbers were last updated (red once they
+// are old). Yesterday: the word, in grey. Older days: nothing.
 const updated = () => { const fr = freshness(); return `<span${fr.old ? ' class="old"' : ''}>${fr.old ? fr.when : clockLong(fr.at)}</span>`; };
 // One day's page: the header that sticks (date line and toggle), the change line and the panel. cur = it is the
 // page being shown (the pages either side of it are drawn the same way, but still: no sliding thumb, no fade-in).
@@ -294,7 +295,7 @@ function page(date, cat, cur){
   const m = cat === 'distraction' ? null : model(cat, date);
   const theme = themeOf(date, cat), moved = cur && !!last && last.i !== CATS.indexOf(cat);
 
-  const beside = isToday ? 'Today · ' + updated() : date === addDays(today(), -1) ? 'Yesterday' : '';
+  const beside = isToday ? '<em>Today</em>' + updated() : date === addDays(today(), -1) ? '<span>Yesterday</span>' : '';
   // The change line, under the chosen word only.
   const ch = cat === 'distraction' ? dayChange(date) : m.diff == null ? null : {now: m.diff, then: 0, vs: m.vs, byNow: m.byNow};
   const c = known && ch ? change(ch.now - ch.then, cat !== 'distraction') : null;
@@ -302,7 +303,7 @@ function page(date, cat, cur){
   // marks where it started, so frost() can tell how far past that point the page is.
   const head = `${state.error ? `<div class="err">${esc(state.error)} Showing the last saved data.</div>` : ''}
     <div class="pin-at"></div>
-    <div class="pin" style="--p:${frosted}"><div class="pin-d"><b>${dayTitle(date)}</b>${beside ? `<span>${beside}</span>` : ''}</div>${toggle(date, cat, cur)}</div>
+    <div class="pin" style="--p:${frosted}"><div class="pin-d"><b>${dayTitle(date)}</b>${beside}</div>${toggle(date, cat, cur)}</div>
     <div class="chg">${CATS.map(k => `<div${k === cat && moved ? ' class="in late"' : ''}>${k === cat && c ? delta(c, vsDay(ch)) : ''}</div>`).join('')}</div>`;
 
   const body = !known ? card('No detail', 'note')
@@ -368,7 +369,8 @@ const CSS = `
 .rc-h1{margin:0 0 12px;line-height:1.2}
 .rc .pin{position:sticky;top:env(safe-area-inset-top,0px);z-index:3;margin:0 -16px;padding:8px 16px 10px;display:flex;flex-direction:column;gap:8px}
 .rc .pin::before{content:"";position:absolute;z-index:-1;left:0;right:0;bottom:0;top:calc(-1 * env(safe-area-inset-top,0px));background:var(--frost);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);box-shadow:0 4px 14px var(--shade);opacity:var(--p,0);pointer-events:none}
-.rc .pin-d{display:flex;align-items:baseline;justify-content:center;gap:8px;white-space:nowrap}
+.rc .pin-d{display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.rc .pin-d em{font-style:normal;font-size:12px;font-weight:600;line-height:16px;padding:2px 8px;border-radius:20px;background:var(--today-bg);color:var(--today-ink)}
 .rc .pin-d b{font-size:15px;font-weight:700}
 .rc .pin-d>span{font-size:12px;color:var(--mut)}
 .rc .pin-d .old{color:var(--red);font-weight:600}

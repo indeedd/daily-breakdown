@@ -2,7 +2,7 @@
 // sums every screen needs. Reads from your Google Apps Script (read address + READ_KEY saved on this phone only).
 import {D, iso, addDays, monthName, monthShort, isWeekday, dateRange} from './format.js';
 
-export const VER = 13;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
+export const VER = 14;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
 
 export const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
