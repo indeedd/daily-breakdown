@@ -2,7 +2,7 @@
 // sums every screen needs. Reads from your Google Apps Script (read address + READ_KEY saved on this phone only).
 import {D, iso, addDays, monthName, monthShort, isWeekday, dateRange} from './format.js';
 
-export const VER = 12;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
+export const VER = 13;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
 
 export const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
@@ -191,6 +191,12 @@ export function windowStats(date, n, get = totalFor){
 }
 // Average minutes a day over the N-day window (null = too little history to say).
 export const avgFor = (date, n, get = totalFor) => windowStats(date, n, get).avg;
+// The n-day average as of `date` against the n days just before that window. diff = null when either window is too
+// short to say (fewer than half its days known).
+export function avgChange(date, n, get = totalFor){
+  const w = windowStats(date, n, get), p = windowStats(addDays(w.start, -1), n, get);
+  return {avg: w.avg, prev: p.avg, diff: w.avg == null || p.avg == null ? null : w.avg - p.avg};
+}
 // "Week" always means the 7-day window.
 export const weekOf = date => windowFor(date, 7);
 // That week's totals: each day (on = within target, null = not known), how many days were on target, the 7-day

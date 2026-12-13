@@ -1,7 +1,7 @@
 // Checks the "as of the day being viewed" rule for every relative number (windowFor and friends in data.js).
 // Run with:  node test/windows.test.mjs      All numbers here are made up.
 import assert from 'node:assert/strict';
-import {state, normalize, today, windowFor, windowStats, avgFor, weekTotals, monthCompare, dayChange, from} from '../data.js';
+import {state, normalize, today, windowFor, windowStats, avgFor, avgChange, weekTotals, monthCompare, dayChange, from} from '../data.js';
 import {addDays} from '../format.js';
 
 // A made-up history: every day from Sep 1 up to (not including) `until`, with a total that depends only on the date.
@@ -91,6 +91,18 @@ check('the same windows work for another category\'s daily totals', () => {
   const deep = {}; for (const d of range('2026-12-11', 40)) deep[d] = 100 + Number(d.slice(8));
   assert.equal(avgFor('2026-12-08', 7, from(deep)), range('2026-12-08', 7).reduce((s, d) => s + deep[d], 0) / 7);
   assert.equal(monthCompare('2026-12-08', from(deep)).name, 'November');
+});
+
+check('average change: each window against the same length just before it, as of the viewed day', () => {
+  state.data = data('2026-12-12T14:00-05:00', '2026-12-12');
+  assert.equal(avgChange('2026-12-08', 7).diff, mean(range('2026-12-08', 7)) - mean(range('2026-12-01', 7)));
+  assert.equal(avgChange('2026-12-08', 30).diff, mean(range('2026-12-08', 30)) - mean(range('2026-11-08', 30)));
+  assert.equal(avgChange('2026-12-12', 7).diff, mean(range('2026-12-11', 7)) - mean(range('2026-12-04', 7)));   // today: ends yesterday
+  state.data = data('2026-12-12T14:00-05:00', '2026-12-12', '2026-12-02');      // history starts Dec 2
+  assert.equal(avgChange('2026-12-11', 7).diff, null);                          // earlier window Nov 28-Dec 4: 3 of 7
+  assert.notEqual(avgChange('2026-12-11', 7).avg, null);                        // the average itself still shows
+  state.data = data('2026-12-12T14:00-05:00', '2026-12-12', '2026-12-01');      // one more day: 4 of 7, so the average of those 4
+  assert.equal(avgChange('2026-12-11', 7).diff, mean(range('2026-12-11', 7)) - mean(range('2026-12-04', 4)));
 });
 
 console.log(`${n} checks passed`);

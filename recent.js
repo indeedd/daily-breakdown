@@ -2,8 +2,8 @@
 // Layout follows SPEC-v2 section 2 and the decisions that override it. This file holds the screen's own styles too
 // (CSS at the bottom), so the whole screen is one file.
 import {state, today, dayFor, hasDetail, prevDay, nextDay, nowMinute, totalFor, upTo, dayChange, workMin, workChange, weekOf, weekTotals, weekSites,
-  phoneMin, sleepSegs, sleepPending, SYNC_NOTE, freshness, avgFor, monthCompare, from, weeks, SITES, WATCH, siteColor, attemptStats, LEADS, TARGET} from './data.js';
-import {dur, hoursDec, dayTitle, weekday, dayLetter, addDays, isWeekday, monthName, monthShort, D, esc, change, clockLong, dayMinuteClock, LABEL, HRS, hourLab} from './format.js';
+  phoneMin, sleepSegs, sleepPending, SYNC_NOTE, freshness, avgFor, avgChange, monthCompare, from, weeks, SITES, WATCH, siteColor, attemptStats, LEADS, TARGET} from './data.js';
+import {dur, hoursDec, dayTitle, weekday, dayLetter, addDays, iso, isWeekday, monthName, monthShort, D, esc, change, clockLong, dayMinuteClock, LABEL, HRS, hourLab} from './format.js';
 import {hourChart, heatGrid, barList, weekChart, plotWidth} from './charts.js';
 import {href, go, CATS} from './router.js';
 import {pager} from './swipe.js';
@@ -19,7 +19,7 @@ import {pager} from './swipe.js';
 // Anything missing is left out of the screen; nothing here assumes a field is present.
 const SAMPLE = {
   deep: {
-    avg7: 185, avg30: 160, month: {avgDay: 185, prevAvgDay: 165, avgWeek: 1296, prevAvgWeek: 1158},
+    avg7: 185, avg30: 160, chg7: 25, chg30: 9, month: {avgDay: 185, prevAvgDay: 165, avgWeek: 1296, prevAvgWeek: 1158},
     weeks: [2.4, 2.6, 2.2, 2.9, 2.1, 2.5, 3.0, 2.8, 3.3, 1.9, 3.4, 3.1, 3.2],
     now:  {total: 85, diff: -115, byHour: {9: 45, 10: 5, 13: 30, 14: 5},
            blocks: [['09:15', '10:05', 'Sheets, Docs', 50, 'Distraction site'], ['13:30', '14:05', 'VS Code', 35, 'Break / away']]},
@@ -28,7 +28,7 @@ const SAMPLE = {
                     ['14:00', '14:35', 'Sheets', 35, 'Break / away'], ['15:10', '15:40', 'Docs', 30, 'Call or meeting']]},
   },
   wind: {
-    avg7: 150, avg30: 135, month: null,
+    avg7: 150, avg30: 135, chg7: -12, chg30: 6, month: null,
     weeks: [1.8, 2.1, 1.6, 2.0, 1.4, 1.7, 2.2, 1.9, 1.5, 2.6, 2.4, 2.3, 2.5],
     now:  {total: 25, diff: -55, byHour: {12: 25}, stretches: [['12:20', '12:45', 'Home', 25]], excluded: {Travel: 30}, battery: 6, stress: 24},
     full: {total: 125, diff: -35, byHour: {7: 30, 8: 10, 12: 30, 13: 10, 18: 40, 19: 5},
@@ -77,17 +77,18 @@ function monthRow(m, moreIsBetter, theme){
 // the months are as of the day being viewed (see windowFor in data.js), so a past day always shows the same ones.
 function mainCard(date, total, over){
   const tone = `var(${over ? '--red' : '--green'})`, pos = v => Math.min(v / 240 * 100, 100);
-  // The 7-day label sits above and reads rightwards from its marker; the 30-day one sits below and reads leftwards.
-  // Either flips to the other side when it would run off the card.
-  const marker = (v, text, below) => {
-    if (v == null) return '';
-    const p = f(pos(v)), left = below ? p < 45 : p <= 55, t = `${text} <b>${dur(v)}</b>`, a = below ? '▴' : '▾';
-    return `<div class="mk" style="left:${p}%"></div><div class="ml${below ? ' below' : ''}" style="${left ? `left:calc(${p}% - 4px)` : `right:calc(${f(100 - p)}% - 6px)`}">${left ? a + ' ' + t : t + ' ' + a}</div>`;
+  // The 7-day label sits above its marker and the 30-day one below. Each says the average and how it moved against
+  // the window before it (lower is better here). Which side of the marker it reads on is a first guess: fitCallouts()
+  // measures it once it is on the page and flips or shrinks it so it stays inside the card.
+  const marker = (n, text, below) => {
+    const a = avgChange(date, n); if (a.avg == null) return '';
+    const p = f(pos(a.avg)), side = p <= 50 ? 'l' : 'r', arrow = below ? '▴' : '▾', c = delta(change(a.diff, false));
+    return `<div class="mk" style="left:${p}%"></div><div class="ml ${side}${below ? ' below' : ''}" data-x="${p}" data-side="${side}" style="--x:${p}%"><i class="s">${arrow} </i>${text} <b>${dur(a.avg)}</b>${c ? ' ' + c : ''}<i class="e"> ${arrow}</i></div>`;
   };
   const n = TARGET / 60;
   return card(`<div class="row top1"><div class="big" style="color:${tone}">${dur(total)}</div><div class="sp"></div>
       <div class="tagcol"><span class="tag" style="background:${tone}">${over ? 'OVER' : 'UNDER'}</span><span class="tgt">Target: ${n} hour${n === 1 ? '' : 's'}</span></div></div>
-    <div class="gauge"><div class="track"><span style="width:${f(pos(total))}%"></span></div>${marker(avgFor(date, 7), LABEL.avg7, false)}${marker(avgFor(date, 30), LABEL.avg30, true)}</div>
+    <div class="gauge"><div class="track"><span style="width:${f(pos(total))}%"></span></div>${marker(7, LABEL.avg7, false)}${marker(30, LABEL.avg30, true)}</div>
     ${monthRow(monthCompare(date), false, false)}`);
 }
 // The four numbers: work hours, days on target, last 7 days, attempts stopped.
@@ -110,7 +111,37 @@ function last7(date){
     return t == null ? {label: weekday(x), value: '', pct: 0, track: 'transparent'}
       : {label: weekday(x), value: dur(t), pct: t / 300 * 100, color: 'var(--blue)', track: `var(${over ? '--redsoft' : '--greensoft'})`, valueColor: `var(${over ? '--red' : '--green'})`}; }), 'd7');
   const rows = wk.dates.map(x => hasDetail(x) ? {label: weekday(x), mins: dayFor(x).hours, sleep: sleepSegs(x)} : {label: weekday(x), mins: [], sleep: null, blank: true});
-  return card(lab('Last 7 days') + bars + heatGrid({rows, axis: false, w}) + avgRow(rows, w));
+  const x = date === today() ? nowAt(w) : null;
+  return card(lab('Last 7 days') + bars + `<div class="g7">${heatGrid({rows, axis: false, w})}${avgRow(rows, w)}${x == null ? '' : `<div class="nowline" data-w="${f(w)}" style="left:${x}%"><span>now</span></div>`}</div>`);
+}
+// The "now" line on today's Last 7 days: where the phone's clock is along the grid's 3am-to-2am columns (30px of
+// labels, then 24 equal hours), as a share of the width w, to the minute. null when the phone's day is not the day
+// the numbers call today (they are a day behind), so the line never sits on the wrong day.
+function nowAt(w){
+  const t = new Date(), day = new Date(t.getTime() - 3 * 3600e3);
+  if (iso(day) !== today()) return null;
+  return f((30 + (day.getHours() * 60 + day.getMinutes()) / 1440 * (w - 30)) / w * 100);
+}
+// Moves the line as the minutes pass (and takes it away at 3am, when today stops being today).
+function placeNow(){
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.rc .nowline').forEach(e => { const x = nowAt(+e.dataset.w); e.hidden = x == null; if (x != null) e.style.left = x + '%'; });
+}
+// Picks the side of its marker each average label reads on: the side it was given if it fits in the card, else the
+// other, else the same again at 11px, else pushed in from the card's edge.
+function fitCallouts(root){
+  root.querySelectorAll('.ml').forEach(e => {
+    const G = e.parentElement.clientWidth; if (!G) return;
+    const x = +e.dataset.x / 100 * G, pref = e.dataset.side, other = pref === 'l' ? 'r' : 'l';
+    e.classList.remove('sm'); e.style.left = e.style.right = '';
+    const fits = s => s === 'l' ? x - 4 + e.offsetWidth <= G : x + 6 - e.offsetWidth >= 0;
+    const set = s => { e.classList.remove('l', 'r'); e.classList.add(s); };
+    for (const small of [false, true]) {
+      e.classList.toggle('sm', small);
+      for (const s of [pref, other]) { set(s); if (fits(s)) return; }
+    }
+    set(pref); e.style.right = 'auto'; e.style.left = Math.max(0, Math.min(G - e.offsetWidth, x - 4)) + 'px';
+  });
 }
 // Drawn in the heat grid's columns (30px of labels, then 24 equal columns): black bars for the average minutes each
 // hour, 40px at the busiest hour, and dashed lines at the average time you woke (amber) and fell asleep (navy).
@@ -181,13 +212,13 @@ function weekBars(daily, last, n = 26){
     return {v: !first || start <= first ? null : t / 7 / 60, label: D(end).getDate() <= 7 ? monthShort(end) : ''}; });
 }
 // One category's numbers for one day, real or sample, in one shape:
-// {sample, total, diff (this day minus the day before, null = cannot say), vs, byNow, hours[24], avg7, avg30, month, weeks, items, ...}
+// {sample, total, diff (this day minus the day before, null = cannot say), vs, byNow, hours[24], avg7, avg30, chg7, chg30 (each average minus the window before it), month, weeks, items, ...}
 function model(cat, date){
   const src = state.data[cat], min = nowMinute(date), vs = addDays(date, -1), base = {vs, byNow: min != null};
   if (!src) {
     const S = SAMPLE[cat], s = min != null ? S.now : S.full, t = D(today()), last = addDays(today(), -1);
     const lm = new Date(t.getFullYear(), t.getMonth() - 1, 1), pm = new Date(t.getFullYear(), t.getMonth() - 2, 1);
-    return {...base, sample: true, total: s.total, diff: s.diff, hours: HRS.map(h => s.byHour[h] || 0), avg7: S.avg7, avg30: S.avg30,
+    return {...base, sample: true, total: s.total, diff: s.diff, hours: HRS.map(h => s.byHour[h] || 0), avg7: S.avg7, avg30: S.avg30, chg7: S.chg7, chg30: S.chg30,
       month: S.month && {...S.month, name: monthName(lm), prevName: monthName(pm)},
       weeks: weekBars({}, last).map((k, i) => ({...k, v: i < 13 ? null : S.weeks[i - 13]})),
       items: (s.blocks || s.stretches).map(([start, end, what, len, ended]) => ({start, end, what, len, ended})),
@@ -199,19 +230,20 @@ function model(cat, date){
   const then = min != null ? (prev && ok(prev.hours) ? upTo(prev.hours, min) : null) : num(daily[vs]) ? daily[vs] : prev && num(prev.total) ? prev.total : null;
   // Averages and months by the same windows as Distraction, as of the day being viewed, from this category's own daily totals.
   const last = Object.keys(daily).sort().pop(), get = from(daily);
-  return {...base, sample: false, total, diff: then == null ? null : total - then, hours, avg7: avgFor(date, 7, get), avg30: avgFor(date, 30, get),
+  return {...base, sample: false, total, diff: then == null ? null : total - then, hours, avg7: avgFor(date, 7, get), avg30: avgFor(date, 30, get), chg7: avgChange(date, 7, get).diff, chg30: avgChange(date, 30, get).diff,
     month: monthCompare(date, get),
     weeks: last ? weekBars(daily, last) : [],
     items: (Array.isArray(day.blocks) ? day.blocks : Array.isArray(day.stretches) ? day.stretches : []).filter(b => b && b.start && b.end)
       .map(b => ({start: b.start, end: b.end, what: Array.isArray(b.apps) ? b.apps.join(', ') : b.apps || b.place || '', len: num(b.min) ? b.min : 0, ended: b.ended || ''})),
     excluded: obj(day.excluded) || {}, battery: num(day.body_battery) ? day.body_battery : null, stress: num(day.stress) ? day.stress : null};
 }
-// Headline card: the total, on a finished day how it compares with the 7-day average, a short line, the averages.
+// Headline card: the total, on a finished day how it compares with the 7-day average, a short line, then the
+// averages, each with how it moved against the window before it (more is better here: up green, down red).
 function headline(m, line){
   const c = m.byNow || m.avg7 == null ? null : change(m.total - m.avg7, true);
   return card(`<div class="row base"><div class="big" style="color:var(--theme)">${dur(m.total)}</div><div class="sp"></div>${c ? `<span class="vsavg">${delta(c, '', true)}</span>` : ''}</div>
     <div class="sub first">${m.byNow ? 'so far · ' : ''}${line}</div>
-    ${m.avg7 == null && m.avg30 == null ? '' : `<div class="sub">${[[LABEL.avg7, m.avg7], [LABEL.avg30, m.avg30]].filter(a => a[1] != null).map(a => a[0] + ' ' + dur(a[1])).join(' · ')}</div>`}`);
+    ${m.avg7 == null && m.avg30 == null ? '' : `<div class="sub avgs">${[[LABEL.avg7, m.avg7, m.chg7], [LABEL.avg30, m.avg30, m.chg30]].filter(a => a[1] != null).map(a => `<span>${a[0]} ${dur(a[1])}${a[2] == null ? '' : ' ' + delta(change(a[2], true))}</span>`).join('<i>·</i>')}</div>`}`);
 }
 const hoursCard = (m, date, band) => card(lab('Hour by hour') + hourChart({mins: m.hours, color: 'var(--bar)', sleep: sleepSegs(date), marks: false, band, nowMin: nowMinute(date), w: W()}) + syncNote(date));
 const listCard = (title, items, none) => card(lab(title) + (items.length ? `<div class="lst">${items.map(b => `<div><b>${esc(span(b.start, b.end))}</b><span>${esc(b.what)}</span><em>${dur(b.len)}</em></div>`).join('')}</div>` : `<div class="note">${none}</div>`));
@@ -296,7 +328,12 @@ function frost(){
   if (p === frosted && pin.style.getPropertyValue('--p') === String(p)) return;
   frosted = p; document.querySelectorAll('.rc .pin').forEach(e => e.style.setProperty('--p', p));
 }
-if (typeof addEventListener === 'function') { addEventListener('scroll', frost, {passive: true}); addEventListener('resize', frost); }
+if (typeof addEventListener === 'function') {
+  addEventListener('scroll', frost, {passive: true});
+  addEventListener('resize', () => { frost(); fitCallouts(document); placeNow(); });
+  document.addEventListener('visibilitychange', placeNow);
+  setInterval(placeNow, 15000);
+}
 export function render(route){
   const {date, cat} = route, older = prevDay(date), newer = nextDay(date);
   shown = {date, older, newer};
@@ -316,7 +353,7 @@ export function mount(view){
   });
   view.querySelectorAll('.pg-btn').forEach(b => { b.onclick = () => { if (pg.slide(b.dataset.go)) refocus = b.dataset.go; }; });
   if (refocus) { const b = view.querySelector(`.pg-btn[data-go="${refocus}"]:not([disabled])`) || view.querySelector('.pg-btn:not([disabled])'); refocus = null; if (b) b.focus(); }
-  frost();
+  frost(); fitCallouts(view);
   const t = view.querySelector('.pg-pane:not([data-side]) .thumb'); if (!t) return;
   const i = +t.dataset.i, theme = t.dataset.theme;
   if (last && (last.i !== i || last.theme !== theme)) { t.getBoundingClientRect(); t.style.transform = `translateX(calc(${i} * (100% + 2px)))`; t.style.backgroundColor = `var(--${theme})`; }
@@ -367,9 +404,20 @@ const CSS = `
 .rc .track{position:absolute;left:0;right:0;top:24px;height:16px;background:var(--soft);border-radius:4px;overflow:hidden}
 .rc .track span{display:block;height:100%;background:var(--blue);border-radius:4px}
 .rc .mk{position:absolute;top:20px;height:24px;width:2px;background:var(--ink)}
-.rc .ml{position:absolute;top:0;font-size:12px;line-height:18px;color:var(--mut);white-space:nowrap}
+.rc .ml{position:absolute;top:0;left:calc(var(--x) - 4px);font-size:12px;line-height:18px;color:var(--mut);white-space:nowrap}
+.rc .ml.r{left:auto;right:calc(100% - var(--x) - 6px)}
+.rc .ml.sm{font-size:11px}
 .rc .ml.below{top:48px}
 .rc .ml b{color:var(--ink)}
+.rc .ml i{font-style:normal}
+.rc .ml.l .e,.rc .ml.r .s{display:none}
+.rc .avgs{display:flex;flex-wrap:wrap;column-gap:6px}
+.rc .avgs span{white-space:nowrap}
+.rc .avgs i{font-style:normal}
+.rc .g7{position:relative}
+.rc .g7>svg{display:block}
+.rc .nowline{position:absolute;top:0;bottom:16px;width:2px;margin-left:-1px;pointer-events:none;background:radial-gradient(circle,var(--now) 1px,transparent 1.25px) 0 0/2px 5px repeat-y}
+.rc .nowline span{position:absolute;top:-13px;left:50%;transform:translateX(-50%);font-size:10px;line-height:12px;color:var(--now)}
 .rc .mrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--soft);text-align:center}
 .rc .monthonly .mrow{margin-top:0;padding-top:0;border-top:0}
 .rc .mrow i{display:block;font-style:normal;font-size:11px;color:var(--mut)}
