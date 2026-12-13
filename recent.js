@@ -4,7 +4,7 @@
 import {state, today, dayFor, hasDetail, prevDay, nextDay, nowMinute, totalFor, upTo, dayChange, workMin, workChange, weekOf, weekTotals, weekSites,
   phoneMin, sleepSegs, sleepPending, SYNC_NOTE, freshness, avgFor, avgChange, monthCompare, from, weeks, SITES, WATCH, siteColor, attemptStats, LEADS, TARGET} from './data.js';
 import {dur, hoursDec, dayTitle, weekday, dayLetter, addDays, iso, isWeekday, monthName, monthShort, D, esc, change, clockLong, dayMinuteClock, LABEL, HRS, hourLab} from './format.js';
-import {hourChart, heatGrid, barList, weekChart, plotWidth} from './charts.js';
+import {hourChart, hourNow, heatGrid, barList, weekChart, plotWidth} from './charts.js';
 import {href, go, CATS} from './router.js';
 import {pager} from './swipe.js';
 
@@ -111,21 +111,29 @@ function last7(date){
     return t == null ? {label: weekday(x), value: '', pct: 0, track: 'transparent'}
       : {label: weekday(x), value: dur(t), pct: t / 300 * 100, color: 'var(--blue)', track: `var(${over ? '--redsoft' : '--greensoft'})`, valueColor: `var(${over ? '--red' : '--green'})`}; }), 'd7');
   const rows = wk.dates.map(x => hasDetail(x) ? {label: weekday(x), mins: dayFor(x).hours, sleep: sleepSegs(x)} : {label: weekday(x), mins: [], sleep: null, blank: true});
-  const x = date === today() ? nowAt(w) : null;
+  const x = nowAt(clockMin(date), w);
   return card(lab('Last 7 days') + bars + `<div class="g7">${heatGrid({rows, axis: false, w})}${avgRow(rows, w)}${x == null ? '' : `<div class="nowline" data-w="${f(w)}" style="left:${x}%"><span>now</span></div>`}</div>`);
 }
-// The "now" line on today's Last 7 days: where the phone's clock is along the grid's 3am-to-2am columns (30px of
-// labels, then 24 equal hours), as a share of the width w, to the minute. null when the phone's day is not the day
-// the numbers call today (they are a day behind), so the line never sits on the wrong day.
-function nowAt(w){
-  const t = new Date(), day = new Date(t.getTime() - 3 * 3600e3);
-  if (iso(day) !== today()) return null;
-  return f((30 + (day.getHours() * 60 + day.getMinutes()) / 1440 * (w - 30)) / w * 100);
+// "Now" is the phone's clock; "the last update" is the numbers' own time (nowMinute in data.js), and the "by now"
+// comparisons keep to that one, so they stay fair while the numbers are behind.
+// Minutes since 3am on the phone's clock, for the day the numbers call today: 1440 when the phone is already past
+// that day (the numbers are a day behind), null when it is before it. null for every other day.
+function clockMin(date){
+  if (date !== today()) return null;
+  const day = new Date(Date.now() - 3 * 3600e3), d = iso(day);
+  return d === date ? day.getHours() * 60 + day.getMinutes() : d > date ? 1440 : null;
 }
-// Moves the line as the minutes pass (and takes it away at 3am, when today stops being today).
+// The "now" line on today's Last 7 days: where minute m is along the grid's 3am-to-2am columns (30px of labels,
+// then 24 equal hours), as a share of the width w. null = no line.
+const nowAt = (m, w) => m == null || m >= 1440 ? null : f((30 + m / 1440 * (w - 30)) / w * 100);
+// Moves both "now" lines and the "not counted yet" stripes as the minutes pass (and at 3am, when today stops being
+// today, takes the lines away).
 function placeNow(){
-  if (typeof document === 'undefined') return;
-  document.querySelectorAll('.rc .nowline').forEach(e => { const x = nowAt(+e.dataset.w); e.hidden = x == null; if (x != null) e.style.left = x + '%'; });
+  if (typeof document === 'undefined' || !document.querySelector('.rc')) return;
+  const m = clockMin(today());
+  document.querySelectorAll('.rc .nowline').forEach(e => { const x = nowAt(m, +e.dataset.w); e.hidden = x == null; if (x != null) e.style.left = x + '%'; });
+  document.querySelectorAll('.rc svg[data-upd]').forEach(e => { const d = e.dataset, n = hourNow({upd: +d.upd, clock: m, slot: +d.slot, top: +d.top, ph: +d.ph});
+    e.querySelector('.hn-back').innerHTML = n.back; e.querySelector('.hn-front').innerHTML = n.front; });
 }
 // Picks the side of its marker each average label reads on: the side it was given if it fits in the card, else the
 // other, else the same again at 11px, else pushed in from the card's edge.
@@ -198,7 +206,7 @@ function leadsCard(atts){
 function distraction(date, d, total, over){
   return mainCard(date, total, over) + metrics(date, d)
     + card(lab('Hour by hour', state.data.sleep ? `<span class="key">${SUN}woke ${MOON}asleep</span>` : '')
-      + hourChart({mins: d.hours, attempts: d.attempts, sleep: sleepSegs(date), weekday: isWeekday(date), nowMin: nowMinute(date), w: W()}) + syncNote(date))
+      + hourChart({mins: d.hours, attempts: d.attempts, sleep: sleepSegs(date), weekday: isWeekday(date), nowMin: nowMinute(date), clock: clockMin(date), w: W()}) + syncNote(date))
     + last7(date) + sitesCard(date, d) + leadsCard(d.attempts)
     + card(lab('Hours a day, week by week') + weekChart({weeks: weeks(26), target: TARGET / 60, w: W()}));
 }
@@ -245,7 +253,7 @@ function headline(m, line){
     <div class="sub first">${m.byNow ? 'so far · ' : ''}${line}</div>
     ${m.avg7 == null && m.avg30 == null ? '' : `<div class="sub avgs">${[[LABEL.avg7, m.avg7, m.chg7], [LABEL.avg30, m.avg30, m.chg30]].filter(a => a[1] != null).map(a => `<span>${a[0]} ${dur(a[1])}${a[2] == null ? '' : ' ' + delta(change(a[2], true))}</span>`).join('<i>·</i>')}</div>`}`);
 }
-const hoursCard = (m, date, band) => card(lab('Hour by hour') + hourChart({mins: m.hours, color: 'var(--bar)', sleep: sleepSegs(date), marks: false, band, nowMin: nowMinute(date), w: W()}) + syncNote(date));
+const hoursCard = (m, date, band) => card(lab('Hour by hour') + hourChart({mins: m.hours, color: 'var(--bar)', sleep: sleepSegs(date), marks: false, band, nowMin: nowMinute(date), clock: clockMin(date), w: W()}) + syncNote(date));
 const listCard = (title, items, none) => card(lab(title) + (items.length ? `<div class="lst">${items.map(b => `<div><b>${esc(span(b.start, b.end))}</b><span>${esc(b.what)}</span><em>${dur(b.len)}</em></div>`).join('')}</div>` : `<div class="note">${none}</div>`));
 const weeksCard = m => m.weeks.length ? card(lab('Hours a day, week by week') + weekChart({weeks: m.weeks, color: 'var(--bar)', w: W()})) : '';
 
@@ -333,7 +341,7 @@ if (typeof addEventListener === 'function') {
   addEventListener('scroll', frost, {passive: true});
   addEventListener('resize', () => { frost(); fitCallouts(document); placeNow(); });
   document.addEventListener('visibilitychange', placeNow);
-  setInterval(placeNow, 15000);
+  setTimeout(() => { placeNow(); setInterval(placeNow, 60000); }, 60000 - Date.now() % 60000);   // on the minute, every minute
 }
 export function render(route){
   const {date, cat} = route, older = prevDay(date), newer = nextDay(date);

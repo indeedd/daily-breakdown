@@ -29,16 +29,22 @@ const sleptIn = (sleep, i) => (sleep || []).map(([a, b]) => [Math.max(a, i * 60)
 //   marks       draw the sun / moon above the hour you woke / fell asleep
 //   weekday     tint 9am-6pm as work hours
 //   band        tint other hours instead: {from, to (clock hours, to not included), color}. Overrides weekday.
-//   nowMin      minutes since 3am at the last update, today only: later hours are drawn as not yet happened,
-//               with a thin tick at that moment
-export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep = null, marks = true, weekday = false, band = weekday ? {from: 9, to: 18, color: 'var(--work)'} : null, nowMin = null, w = plotWidth()}){
+//   nowMin      today only: minutes since 3am at the last update, where the counted numbers end
+//   clock       today only: minutes since 3am on the phone's clock (1440 = already past this day, null = unknown).
+//               See hourNow() for what the two draw. The chart carries what hourNow() needs, so the screen can
+//               redraw just that part as the minutes pass.
+export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep = null, marks = true, weekday = false, band = weekday ? {from: 9, to: 18, color: 'var(--work)'} : null, nowMin = null, clock = null, w = plotWidth()}){
   const mk = marks ? marksOf(sleep) : [], top = mk.length ? 16 : 4, ph = 80, slot = w / 24, bw = Math.max(slot - 3, 3);
-  const nowCol = nowMin == null ? 24 : Math.floor(nowMin / 60);
+  const live = nowMin == null ? null : hourNow({upd: nowMin, clock, slot, top, ph});
   let s = '';
   HRS.forEach((hr, i) => {
-    const x = i * slot, bg = i > nowCol ? 'var(--future)' : band && hr >= band.from && hr < band.to ? band.color : 'var(--soft)';
+    const x = i * slot, bg = band && hr >= band.from && hr < band.to ? band.color : 'var(--soft)';
     s += `<rect x="${f(x+.5)}" y="${top}" width="${f(slot-1)}" height="${ph}" style="fill:${bg}"/>`;
     sleptIn(sleep, i).forEach(([a, b]) => { s += `<rect x="${f(x + .5 + a*(slot-1))}" y="${top}" width="${f((b-a)*(slot-1))}" height="${ph}" style="fill:var(--sleep)"/>`; });
+  });
+  if (live) s += `<defs><pattern id="hn-stripe" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" style="fill:var(--bg)"/><rect width="4" height="8" style="fill:var(--line)"/></pattern></defs><g class="hn-back">${live.back}</g>`;
+  HRS.forEach((hr, i) => {
+    const x = i * slot;
     const v = Math.min(mins[i] || 0, 60), bh = v / 60 * ph;
     if (v >= .5) s += `<rect x="${f(x + (slot-bw)/2)}" y="${f(top+ph-bh)}" width="${f(bw)}" height="${f(bh)}" rx="2" style="fill:${color}"/>`;
     attempts.filter(a => a.h === hr).sort((a, b) => (a.outcome === 'through') - (b.outcome === 'through')).slice(0, 4).forEach((a, k) => {
@@ -48,8 +54,23 @@ export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep
     if (i % 3 === 0) s += `<text x="${f(x+1)}" y="${top+ph+12}" font-size="10" style="fill:var(--mut)">${hourLab(hr)}</text>`;
   });
   mk.forEach(m => { s += mark(m.kind, m.col * slot + slot/2, 7, 11); });
-  if (nowMin != null) { const x = f(Math.min(nowMin, 1440) / 60 * slot); s += `<line class="now" x1="${x}" x2="${x}" y1="${top - 3}" y2="${top + ph}" stroke-width="1" style="stroke:var(--ink)"><title>Last update</title></line>`; }
-  return `<svg width="100%" viewBox="0 0 ${f(w)} ${top+ph+16}">${s}</svg>`;
+  if (live) s += `<g class="hn-front">${live.front}</g>`;
+  return `<svg width="100%" viewBox="0 0 ${f(w)} ${top+ph+16}"${live ? ` data-upd="${nowMin}" data-slot="${slot}" data-top="${top}" data-ph="${ph}"` : ''}>${s}</svg>`;
+}
+// Today's hour chart, the part that depends on the time. upd = minutes since 3am at the last update, clock = the
+// same for the phone's clock (1440 = the phone is already past this day, null = unknown or behind this day).
+//   back   goes behind the bars: grey diagonal stripes from the last update to now (time that has passed but is
+//          not counted yet; none when the two are within a minute), then the plain "not yet happened" tint after now
+//   front  goes on top: the dotted gold line at now
+// Both are to the minute, column by column, so the 1px gaps between the hours stay.
+export function hourNow({upd, clock, slot, top, ph}){
+  const end = clock == null ? upd : Math.min(clock, 1440), from = Math.max(upd, end);
+  const cols = (a, b, fill) => { let s = ''; if (b > a) for (let i = Math.floor(a / 60); i < 24 && i * 60 < b; i++) {
+    const x0 = Math.max(a, i * 60) / 60 - i, x1 = Math.min(b, i * 60 + 60) / 60 - i;
+    s += `<rect x="${f(i * slot + .5 + x0 * (slot - 1))}" y="${top}" width="${f((x1 - x0) * (slot - 1))}" height="${ph}" style="fill:${fill}"/>`; } return s; };
+  const x = f(end / 60 * slot);
+  return {back: (end - upd > 1 ? cols(upd, end, 'url(#hn-stripe)').replace(/<rect /g, '<rect class="wait" ') : '') + cols(from, 1440, 'var(--future)'),
+    front: clock == null || clock >= 1440 ? '' : `<line class="now" x1="${x}" x2="${x}" y1="${top - 3}" y2="${top + ph}" stroke-width="2" stroke-linecap="round" stroke-dasharray="0 5" style="stroke:var(--now)"><title>Now</title></line>`};
 }
 
 // Several days as rows of 24 cells: the darker the cell, the more minutes that hour.
