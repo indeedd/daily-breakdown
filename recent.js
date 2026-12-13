@@ -2,7 +2,7 @@
 // Layout follows SPEC-v2 section 2 and the decisions that override it. This file holds the screen's own styles too
 // (CSS at the bottom), so the whole screen is one file.
 import {state, today, dayFor, hasDetail, prevDay, nextDay, nowMinute, totalFor, upTo, dayChange, workMin, workChange, weekOf, weekTotals, weekSites,
-  phoneMin, sleepSegs, sleepPending, SYNC_NOTE, freshness, avgDaily, monthCompare, weeks, SITES, WATCH, siteColor, attemptStats, LEADS, TARGET} from './data.js';
+  phoneMin, sleepSegs, sleepPending, SYNC_NOTE, freshness, avgFor, monthCompare, from, weeks, SITES, WATCH, siteColor, attemptStats, LEADS, TARGET} from './data.js';
 import {dur, hoursDec, dayTitle, weekday, dayLetter, addDays, isWeekday, monthName, monthShort, D, esc, change, clockLong, dayMinuteClock, LABEL, HRS, hourLab} from './format.js';
 import {hourChart, heatGrid, barList, weekChart, plotWidth} from './charts.js';
 import {href, go, CATS} from './router.js';
@@ -11,9 +11,8 @@ import {pager} from './swipe.js';
 // ---------- Deep work and Wind down: what the app expects ----------
 // Neither is built on the PC yet. Until data.deep / data.wind arrive, each view shows the made-up SAMPLE below
 // under a "Sample numbers" pill. When they arrive, this is the shape read (all lengths in minutes, hours[24] from 3am):
-//   deep: {daily: {date: min},                                  every finished day, for the averages and the 26 weeks
-//          days:  {date: {total, hours[24], blocks: [{start: 'HH:MM', end: 'HH:MM', apps: 'Sheets, Docs', min, ended: 'Distraction site'}]}},
-//          month: {name, avg_day, avg_week, prev_name, prev_avg_day, prev_avg_week}}
+//   deep: {daily: {date: min},                                  every finished day, for the averages, the months and the 26 weeks
+//          days:  {date: {total, hours[24], blocks: [{start: 'HH:MM', end: 'HH:MM', apps: 'Sheets, Docs', min, ended: 'Distraction site'}]}}}
 //   wind: {daily: {date: min},
 //          days:  {date: {total, hours[24], stretches: [{start, end, place, min}],
 //                         excluded: {Travel: min, Chores: min, 'Work off-screen': min}, body_battery: 6, stress: 24}}}
@@ -74,8 +73,9 @@ function monthRow(m, moreIsBetter, theme){
 }
 
 // ---------- Distraction ----------
-// Big total, the 0-4h bar with the two average markers, and last month against the month before.
-function mainCard(total, over){
+// Big total, the 0-4h bar with the two average markers, and last month against the month before. The averages and
+// the months are as of the day being viewed (see windowFor in data.js), so a past day always shows the same ones.
+function mainCard(date, total, over){
   const tone = `var(${over ? '--red' : '--green'})`, pos = v => Math.min(v / 240 * 100, 100);
   // The 7-day label sits above and reads rightwards from its marker; the 30-day one sits below and reads leftwards.
   // Either flips to the other side when it would run off the card.
@@ -87,8 +87,8 @@ function mainCard(total, over){
   const n = TARGET / 60;
   return card(`<div class="row top1"><div class="big" style="color:${tone}">${dur(total)}</div><div class="sp"></div>
       <div class="tagcol"><span class="tag" style="background:${tone}">${over ? 'OVER' : 'UNDER'}</span><span class="tgt">Target: ${n} hour${n === 1 ? '' : 's'}</span></div></div>
-    <div class="gauge"><div class="track"><span style="width:${f(pos(total))}%"></span></div>${marker(avgDaily(7), LABEL.avg7, false)}${marker(avgDaily(30), LABEL.avg30, true)}</div>
-    ${monthRow(monthCompare(), false, false)}`);
+    <div class="gauge"><div class="track"><span style="width:${f(pos(total))}%"></span></div>${marker(avgFor(date, 7), LABEL.avg7, false)}${marker(avgFor(date, 30), LABEL.avg30, true)}</div>
+    ${monthRow(monthCompare(date), false, false)}`);
 }
 // The four numbers: work hours, days on target, last 7 days, attempts stopped.
 function metrics(date, d){
@@ -98,16 +98,18 @@ function metrics(date, d){
   const dots = `<div class="dots">${wt.days.map(x => `<div><i style="background:var(${x.on == null ? '--line' : x.on ? '--green' : '--red'})"></i><span>${dayLetter(x.date)}</span></div>`).join('')}</div>`;
   return card(
     cell(wm == null ? '—' : dur(wm), wm > 30, '9am–6pm', wc ? dl(change(wc.now - wc.then, false), vsDay(wc)) : '')
-    + cell(`${wt.onTarget}/7`, false, '', dots)
-    + cell(hoursDec(wt.total), wt.total > 420, 'last 7 days', wt.prior == null ? '' : dl(change(wt.total - wt.prior, false), 'vs prior 7'))
+    + cell(wt.onTarget == null ? '—' : `${wt.onTarget}/7`, false, '', dots)
+    + cell(wt.total == null ? '—' : hoursDec(wt.total), wt.total > 420, 'last 7 days', wt.prior == null ? '' : dl(change(wt.total - wt.prior, false), 'vs prior 7'))
     + cell(`${at.stopped} of ${at.n}`, false, 'attempts stopped'), 'metrics');
 }
-// Day bars, the 7 x 24 grid, then the "avg" row with the average wake and fall-asleep times.
+// Day bars, the 7 x 24 grid, then the "avg" row with the average wake and fall-asleep times, for the 7-day window.
+// Both need a day's hourly detail: a day without it keeps its row and its label, but the row is left empty.
 function last7(date){
   const wk = weekOf(date), w = W();
-  const bars = barList(wk.dates.map(x => { const t = totalFor(x), over = t > TARGET;
-    return {label: weekday(x), value: t == null ? '—' : dur(t), pct: (t || 0) / 300 * 100, color: 'var(--blue)', track: t == null ? '' : `var(${over ? '--redsoft' : '--greensoft'})`, valueColor: t == null ? '' : `var(${over ? '--red' : '--green'})`}; }), 'd7');
-  const rows = wk.dates.map(x => { const d = dayFor(x); return {label: weekday(x), mins: d && d.hours.length === 24 ? d.hours : [], sleep: sleepSegs(x)}; });
+  const bars = barList(wk.dates.map(x => { const t = hasDetail(x) ? totalFor(x) : null, over = t > TARGET;
+    return t == null ? {label: weekday(x), value: '', pct: 0, track: 'transparent'}
+      : {label: weekday(x), value: dur(t), pct: t / 300 * 100, color: 'var(--blue)', track: `var(${over ? '--redsoft' : '--greensoft'})`, valueColor: `var(${over ? '--red' : '--green'})`}; }), 'd7');
+  const rows = wk.dates.map(x => hasDetail(x) ? {label: weekday(x), mins: dayFor(x).hours, sleep: sleepSegs(x)} : {label: weekday(x), mins: [], sleep: null, blank: true});
   return card(lab('Last 7 days') + bars + heatGrid({rows, axis: false, w}) + avgRow(rows, w));
 }
 // Drawn in the heat grid's columns (30px of labels, then 24 equal columns): black bars for the average minutes each
@@ -163,7 +165,7 @@ function leadsCard(atts){
   return card(lab('Right before an attempt') + barList(rows.map(([k]) => ({label: k, value: String(c[k]), pct: c[k] / mx * 100, color: `var(${k === top ? '--red' : '--mut'})`})), 'lead'));
 }
 function distraction(date, d, total, over){
-  return mainCard(total, over) + metrics(date, d)
+  return mainCard(date, total, over) + metrics(date, d)
     + card(lab('Hour by hour', state.data.sleep ? `<span class="key">${SUN}woke ${MOON}asleep</span>` : '')
       + hourChart({mins: d.hours, attempts: d.attempts, sleep: sleepSegs(date), weekday: isWeekday(date), nowMin: nowMinute(date), w: W()}) + syncNote(date))
     + last7(date) + sitesCard(date, d) + leadsCard(d.attempts)
@@ -191,14 +193,14 @@ function model(cat, date){
       items: (s.blocks || s.stretches).map(([start, end, what, len, ended]) => ({start, end, what, len, ended})),
       excluded: s.excluded || {}, battery: s.battery, stress: s.stress};
   }
-  const days = obj(src.days) || {}, day = obj(days[date]) || {}, prev = obj(days[vs]), daily = obj(src.daily) || {}, m = obj(src.month);
+  const days = obj(src.days) || {}, day = obj(days[date]) || {}, prev = obj(days[vs]), daily = obj(src.daily) || {};
   const ok = h => Array.isArray(h) && h.length === 24, hours = ok(day.hours) ? day.hours : Array(24).fill(0);
   const total = num(day.total) ? day.total : num(daily[date]) ? daily[date] : sum(hours);
   const then = min != null ? (prev && ok(prev.hours) ? upTo(prev.hours, min) : null) : num(daily[vs]) ? daily[vs] : prev && num(prev.total) ? prev.total : null;
-  const last = Object.keys(daily).sort().pop(), avg = n => { if (!last) return null; let s = 0; for (let i = 0; i < n; i++) s += daily[addDays(last, -i)] || 0; return s / n; };
-  const pd = m && num(m.prev_avg_day) ? m.prev_avg_day : null;
-  return {...base, sample: false, total, diff: then == null ? null : total - then, hours, avg7: avg(7), avg30: avg(30),
-    month: m && m.name && num(m.avg_day) ? {name: m.name, avgDay: m.avg_day, avgWeek: num(m.avg_week) ? m.avg_week : m.avg_day * 7, prevName: m.prev_name || null, prevAvgDay: pd, prevAvgWeek: num(m.prev_avg_week) ? m.prev_avg_week : pd == null ? null : pd * 7} : null,
+  // Averages and months by the same windows as Distraction, as of the day being viewed, from this category's own daily totals.
+  const last = Object.keys(daily).sort().pop(), get = from(daily);
+  return {...base, sample: false, total, diff: then == null ? null : total - then, hours, avg7: avgFor(date, 7, get), avg30: avgFor(date, 30, get),
+    month: monthCompare(date, get),
     weeks: last ? weekBars(daily, last) : [],
     items: (Array.isArray(day.blocks) ? day.blocks : Array.isArray(day.stretches) ? day.stretches : []).filter(b => b && b.start && b.end)
       .map(b => ({start: b.start, end: b.end, what: Array.isArray(b.apps) ? b.apps.join(', ') : b.apps || b.place || '', len: num(b.min) ? b.min : 0, ended: b.ended || ''})),
@@ -209,7 +211,7 @@ function headline(m, line){
   const c = m.byNow || m.avg7 == null ? null : change(m.total - m.avg7, true);
   return card(`<div class="row base"><div class="big" style="color:var(--theme)">${dur(m.total)}</div><div class="sp"></div>${c ? `<span class="vsavg">${delta(c, '', true)}</span>` : ''}</div>
     <div class="sub first">${m.byNow ? 'so far · ' : ''}${line}</div>
-    ${m.avg7 == null ? '' : `<div class="sub">${LABEL.avg7} ${dur(m.avg7)} · ${LABEL.avg30} ${dur(m.avg30)}</div>`}`);
+    ${m.avg7 == null && m.avg30 == null ? '' : `<div class="sub">${[[LABEL.avg7, m.avg7], [LABEL.avg30, m.avg30]].filter(a => a[1] != null).map(a => a[0] + ' ' + dur(a[1])).join(' · ')}</div>`}`);
 }
 const hoursCard = (m, date, band) => card(lab('Hour by hour') + hourChart({mins: m.hours, color: 'var(--bar)', sleep: sleepSegs(date), marks: false, band, nowMin: nowMinute(date), w: W()}) + syncNote(date));
 const listCard = (title, items, none) => card(lab(title) + (items.length ? `<div class="lst">${items.map(b => `<div><b>${esc(span(b.start, b.end))}</b><span>${esc(b.what)}</span><em>${dur(b.len)}</em></div>`).join('')}</div>` : `<div class="note">${none}</div>`));

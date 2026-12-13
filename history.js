@@ -1,12 +1,13 @@
 // History (SPEC-v2 section 3): month calendar, averages table and three 26-week charts, one per category.
-import {state, today, totalFor, hasDetail, avgDaily, monthCompare, weeks} from './data.js';
+import {state, today, totalFor, hasDetail, avgFor, monthCompare, weeks} from './data.js';
 import {iso, dur, change, esc, hoursTick, dayTitle, monthName} from './format.js';
 import {plotWidth} from './charts.js';
 import {href, go} from './router.js';
 import {pager} from './swipe.js';
 
 // The three categories, in the order used everywhere. Each may carry where its numbers come from:
-//   day(date)   minutes that day, null = not known      avg(n)    average minutes a day over the last n days
+//   day(date)   minutes that day, null = not known      avg(n)    average minutes a day over the n-day window as of today
+//                                                         (the same windows as Recent: windowFor in data.js)
 //   month()     {name, avgDay, prevName, prevAvgDay}     weeks()   26 weeks, as data.js weeks()
 // Deep work and Wind down have none yet (DECISIONS 15), so their calendar slots, table cells and charts stay
 // empty. When the PC sends that data, add the four functions here and the rest of the screen fills in.
@@ -14,7 +15,7 @@ import {pager} from './swipe.js';
 const CATS = [
   {key: 'deep', name: 'Deep work', cap: 300, more: true},
   {key: 'wind', name: 'Wind down', cap: 240, more: true},
-  {key: 'distraction', name: 'Distraction', cap: 240, more: false, day: totalFor, avg: avgDaily, month: monthCompare, weeks: () => weeks(26)},
+  {key: 'distraction', name: 'Distraction', cap: 240, more: false, day: totalFor, avg: n => avgFor(today(), n), month: () => monthCompare(today()), weeks: () => weeks(26)},
 ];
 
 const ym = (y, m) => iso(new Date(y, m, 1)).slice(0, 7);   // m counts from 0 and may run past either end of the year

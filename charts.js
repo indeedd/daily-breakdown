@@ -54,7 +54,8 @@ export function hourChart({mins = [], color = 'var(--red)', attempts = [], sleep
 
 // Several days as rows of 24 cells: the darker the cell, the more minutes that hour.
 //   rows   [{label, mins[24], sleep}]  (sleep as in hourChart; empty cells are shaded for it, with the sun / moon
-//          in the cell you woke / fell asleep in)
+//          in the cell you woke / fell asleep in). A row with blank: true keeps its place and label but draws no
+//          cells: a day with no hourly detail, which is not the same as a day with nothing in it.
 //   color  cell colour
 //   axis   false = leave out the hour labels underneath (for a card that draws more rows below, in the same columns:
 //          labels take 30px on the left, then 24 equal columns)
@@ -63,8 +64,9 @@ export function heatGrid({rows = [], color = 'var(--red)', axis = true, w = plot
   const lw = 30, slot = (w - lw) / 24, rh = Math.min(Math.round(slot), 18), gap = 2;
   let s = '';
   rows.forEach((r, k) => {
-    const y = k * (rh + gap), mk = marksOf(r.sleep);
+    const y = k * (rh + gap), mk = r.blank ? [] : marksOf(r.sleep);
     s += `<text x="0" y="${f(y + rh/2 + 4)}" font-size="11" style="fill:var(--mut)">${esc(r.label)}</text>`;
+    if (r.blank) return;
     for (let i = 0; i < 24; i++) {
       const x = lw + i * slot, v = Math.min(r.mins[i] || 0, 60);
       s += `<rect x="${f(x)}" y="${y}" width="${f(slot-1)}" height="${rh}" rx="2" style="fill:var(--soft)"/>`;

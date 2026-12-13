@@ -2,7 +2,7 @@
 // sums every screen needs. Reads from your Google Apps Script (read address + READ_KEY saved on this phone only).
 import {D, iso, addDays, monthName, monthShort, isWeekday, dateRange} from './format.js';
 
-export const VER = 9;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
+export const VER = 10;   // shown in Settings so you can tell which copy the phone is running; keep in step with V in sw.js
 
 export const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
@@ -19,23 +19,21 @@ export const store = {get(k){try{return localStorage.getItem(k)}catch(e){return 
 //   sleep     NEW [{start, end}]   local 'YYYY-MM-DDTHH:MM', last 10 nights, main sleep only (an entry with
 //             nap: true is ignored: naps get no shading and no sun / moon)
 //   sleep_last_night  NEW true | false   false = last night's sleep has not arrived from Garmin yet
-//   month     NEW {name, avg_day, avg_week, prev_name, prev_avg_day, prev_avg_week}
 //   phone     NEW {X: {date: min}, TikTok: {date: min}}   from the phone; shown on its own, never added to totals
 //   deep, wind  NEW, not built yet; null = the screen shows sample numbers or an empty state
-// Not used: target (fixed at TARGET below), now, week (the app works weeks out itself).
+// Not used: target (fixed at TARGET below), now, week and month (the app works weeks and months out itself from
+// daily, as of the day being viewed).
 export const TARGET = 60;   // minutes of Distraction a day
 
 const num = v => typeof v === 'number' && isFinite(v);
 const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : null;
 export function normalize(j){
-  const month = obj(j.month);
   return {
     ...j,
     days: (j.days || []).map(d => ({...d, hours: d.hours || [], sites: d.sites || {}, attempts: d.attempts || [], work_min: num(d.work_min) ? d.work_min : null})),
     daily: obj(j.daily) || {},
     sleep: Array.isArray(j.sleep) ? j.sleep.filter(s => s && s.start && s.end && !s.nap) : null,
     sleep_last_night: typeof j.sleep_last_night === 'boolean' ? j.sleep_last_night : null,
-    month: month && month.name && num(month.avg_day) ? month : null,
     phone: obj(j.phone), deep: obj(j.deep), wind: obj(j.wind),
   };
 }
@@ -154,10 +152,9 @@ export function upTo(hours, minute, from = 0, to = 24){
 // null when the other day's numbers are missing.
 export function dayChange(date){
   const d = dayFor(date), vs = addDays(date, -1), y = dayFor(vs), min = nowMinute(date);
-  if (!d) return null;
-  if (min != null) return y && hasHours(y) ? {now: d.total, then: upTo(y.hours, min), vs, byNow: true} : null;
-  const then = totalFor(vs);
-  return then == null ? null : {now: totalFor(date), then, vs, byNow: false};
+  if (min != null) return d && y && hasHours(y) ? {now: d.total, then: upTo(y.hours, min), vs, byNow: true} : null;
+  const now = totalFor(date), then = totalFor(vs);          // a finished day: daily totals only, so it never changes
+  return now == null || then == null ? null : {now, then, vs, byNow: false};
 }
 // Work hours, 9am-6pm (columns 6 to 14), weekdays only. null on a Saturday or Sunday (the card shows "—") and
 // when the day has no detail. minute = count only up to that moment (for "by now").
@@ -172,17 +169,34 @@ export function workChange(date){
   return now == null || then == null ? null : {now, then, vs, byNow: min != null};
 }
 
-// "Week" always means the last 7 full days: ending on the day being viewed, or on yesterday when viewing today.
-export function weekOf(date){
-  const end = date >= today() ? addDays(today(), -1) : date, start = addDays(end, -6);
-  return {start, end, label: dateRange(start, end), dates: Array.from({length: 7}, (_, i) => addDays(start, i))};
+// ---------- windows: every "last N days" number, as of the day being viewed ----------
+// One rule for all of them. A window of N days ENDS ON the day being viewed, that day included; when viewing today
+// it ends on yesterday, because today is not finished. So a past day's numbers are fixed for good: nothing about
+// them depends on what day it is now. Recent and History both get their windows here.
+export function windowFor(date, n){
+  const end = date >= today() ? addDays(today(), -1) : date, start = addDays(end, -(n - 1));
+  return {start, end, label: dateRange(start, end), dates: Array.from({length: n}, (_, i) => addDays(start, i))};
 }
-// That week's totals, from the long history: each day (total null = not known, on = within target), how many
-// days were on target, the 7-day total, and the total of the 7 days before it (null when none of those are known).
+// A {date: minutes} list as a function of the date (null = no number that day), for the helpers below.
+export const from = daily => d => num(daily[d]) ? daily[d] : null;
+// The numbers in that window: each day (total null = not known), how many are known, their sum and their average.
+// Short history: with fewer than half the days known, enough is false and avg is null (the screen hides the value);
+// otherwise the average is over the days that exist. get = where a day's minutes come from (Distraction by default).
+export function windowStats(date, n, get = totalFor){
+  const w = windowFor(date, n), days = w.dates.map(d => ({date: d, total: get(d)})), known = days.filter(d => d.total != null);
+  const total = sum(known.map(d => d.total)), enough = known.length * 2 >= n;
+  return {...w, days, have: known.length, enough, sum: total, avg: enough ? total / known.length : null};
+}
+// Average minutes a day over the N-day window (null = too little history to say).
+export const avgFor = (date, n, get = totalFor) => windowStats(date, n, get).avg;
+// "Week" always means the 7-day window.
+export const weekOf = date => windowFor(date, 7);
+// That week's totals: each day (on = within target, null = not known), how many days were on target, the 7-day
+// total, and the total of the 7 days before it. Each is null when its window has too little history.
 export function weekTotals(date){
-  const w = weekOf(date), days = w.dates.map(d => { const total = totalFor(d); return {date: d, total, on: total == null ? null : total <= TARGET}; });
-  const before = Array.from({length: 7}, (_, i) => totalFor(addDays(w.start, -7 + i)));
-  return {...w, days, onTarget: days.filter(d => d.on).length, total: sum(days.map(d => d.total || 0)), prior: before.some(v => v != null) ? sum(before.map(v => v || 0)) : null};
+  const w = windowStats(date, 7), p = windowStats(addDays(w.start, -1), 7);
+  const days = w.days.map(d => ({...d, on: d.total == null ? null : d.total <= TARGET}));
+  return {...w, days, onTarget: w.enough ? days.filter(d => d.on).length : null, total: w.enough ? w.sum : null, prior: w.enough && p.enough ? p.sum : null};
 }
 // That week's minutes by site, added up from the days that have detail (found = how many of the 7 did).
 export function weekSites(date){
@@ -218,24 +232,14 @@ export function freshness(){
 // Long history, from data.daily.
 const lastDaily = () => Object.keys(state.data.daily).sort().pop() || null;
 export const hasHistory = () => !!lastDaily();
-// Average minutes a day over the n days ending on the last day in the history (missing days count as 0).
-export function avgDaily(n){
-  const daily = state.data.daily, last = lastDaily(); if (!last) return null;
-  let s = 0; for (let i = 0; i < n; i++) s += daily[addDays(last, -i)] || 0;
-  return s / n;
-}
-// Last full month against the month before, in minutes: a day's average and a week's. Uses data.month when the
-// PC sends it; otherwise works it out from the history (a month needs 20+ days of data to count). null = cannot say.
-export function monthCompare(){
-  const m = state.data.month;
-  if (m) { const pd = num(m.prev_avg_day) ? m.prev_avg_day : null;
-    return {name: m.name, avgDay: m.avg_day, avgWeek: num(m.avg_week) ? m.avg_week : m.avg_day * 7,
-      prevName: m.prev_name || null, prevAvgDay: pd, prevAvgWeek: num(m.prev_avg_week) ? m.prev_avg_week : pd == null ? null : pd * 7}; }
-  const daily = state.data.daily, last = lastDaily(); if (!last) return null;
-  const mean = d => { const n = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); let s = 0, have = 0;
-    for (let i = 1; i <= n; i++) { const k = iso(new Date(d.getFullYear(), d.getMonth(), i)); if (k in daily) { s += daily[k]; have++; } }
-    return have >= 20 ? s / n : null; };
-  const ld = D(last), lm = new Date(ld.getFullYear(), ld.getMonth() - 1, 1), pm = new Date(ld.getFullYear(), ld.getMonth() - 2, 1);
+// The last full month before the viewed day's month, against the month before that, in minutes: a day's average
+// and a week's (7 of those days). Worked out from the daily totals, by the same short-history rule: a month counts
+// when at least half its days are known, averaged over the days that exist. null = cannot say.
+export function monthCompare(date, get = totalFor){
+  const d = D(date >= today() ? today() : date), lm = new Date(d.getFullYear(), d.getMonth() - 1, 1), pm = new Date(d.getFullYear(), d.getMonth() - 2, 1);
+  const mean = m => { const n = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(); let s = 0, have = 0;
+    for (let i = 1; i <= n; i++) { const v = get(iso(new Date(m.getFullYear(), m.getMonth(), i))); if (v != null) { s += v; have++; } }
+    return have * 2 >= n ? s / have : null; };
   const a = mean(lm), b = mean(pm);
   return a == null ? null : {name: monthName(lm), avgDay: a, avgWeek: a * 7, prevName: b == null ? null : monthName(pm), prevAvgDay: b, prevAvgWeek: b == null ? null : b * 7};
 }
